@@ -41,9 +41,14 @@ def is_feasible(
     n_max_switches=None,
     min_up_times=None,
     min_down_times=None,
+    b_valid=None,
     b_bin_pre=None,
 ):
     n_t = len(schedule)
+
+    if b_valid is not None and not np.all(b_valid[schedule, np.arange(n_t)]):
+        return False
+
     periods = active_periods(schedule)
     c_pre = None if b_bin_pre is None else int(np.argmax(b_bin_pre))
 
@@ -119,6 +124,7 @@ class CompareWithEnumerationTest(unittest.TestCase):
                 "n_max_switches": rng.integers(1, 5, n_c),
                 "min_up_times": rng.integers(1, 4, n_c).astype(float),
                 "min_down_times": rng.integers(1, 4, n_c).astype(float),
+                "b_valid": rng.random((n_c, self.n_t)) < 0.7,
             }
             constraints = {name: constraints[name] for name in constraint_names}
 
@@ -131,7 +137,16 @@ class CompareWithEnumerationTest(unittest.TestCase):
             )
 
             for name, value in constraints.items():
-                getattr(binapprox, "set_" + name)(value)
+                if name == "b_valid":
+                    for t, t_next, valid in zip(binapprox.t, binapprox.t[1:], value.T):
+                        binapprox.set_valid_controls_for_interval((t, t_next), valid)
+                else:
+                    getattr(binapprox, "set_" + name)(value)
+
+            best_error = best_error_by_enumeration(dt, b_rel, **constraints)
+
+            if np.isinf(best_error):
+                continue
 
             CombinaBnB(binapprox).solve(verbosity=0)
 
@@ -144,9 +159,7 @@ class CompareWithEnumerationTest(unittest.TestCase):
                 self.assertAlmostEqual(
                     binapprox.eta, approximation_error(dt, b_rel, binapprox.b_bin)
                 )
-                self.assertAlmostEqual(
-                    binapprox.eta, best_error_by_enumeration(dt, b_rel, **constraints)
-                )
+                self.assertAlmostEqual(binapprox.eta, best_error)
 
     def test_no_constraints(self):
         for uniform_grid in [True, False]:
@@ -172,6 +185,48 @@ class CompareWithEnumerationTest(unittest.TestCase):
         names = ["n_max_switches", "min_up_times", "min_down_times"]
         for uniform_grid in [True, False]:
             self.compare(names, uniform_grid=uniform_grid)
+
+    def test_valid_controls(self):
+        for uniform_grid in [True, False]:
+            self.compare(["b_valid"], uniform_grid=uniform_grid)
+
+    def test_min_up_times_and_valid_controls(self):
+        for uniform_grid in [True, False]:
+            self.compare(["min_up_times", "b_valid"], uniform_grid=uniform_grid)
+
+    def test_min_down_times_and_valid_controls(self):
+        for uniform_grid in [True, False]:
+            self.compare(["min_down_times", "b_valid"], uniform_grid=uniform_grid)
+
+    def test_min_up_and_min_down_times_and_valid_controls(self):
+        names = ["min_up_times", "min_down_times", "b_valid"]
+        for uniform_grid in [True, False]:
+            self.compare(names, uniform_grid=uniform_grid)
+
+
+class MinUpTimeWithValidControlsTest(unittest.TestCase):
+    def create_problem(self, b_rel_0, min_up_time, valid_until, b_bin_pre):
+        b_rel = np.array([b_rel_0, 1.0 - np.array(b_rel_0)])
+
+        binapprox = BinApprox(np.arange(7.0), b_rel)
+        binapprox.set_min_up_times([min_up_time, 1.0])
+        binapprox.set_b_bin_pre(b_bin_pre)
+        binapprox.set_valid_controls_for_interval((valid_until, 6.0), [0, 1])
+
+        return binapprox
+
+    def test_control_stays_active_until_it_becomes_invalid(self):
+        binapprox = self.create_problem([1, 1, 1, 1, 0, 0], 3.0, 4.0, [0, 0])
+        CombinaBnB(binapprox).solve(verbosity=0)
+
+        np.testing.assert_array_equal(binapprox.b_bin[0], [1, 1, 1, 1, 0, 0])
+
+    def test_remaining_min_up_time_of_previously_active_control(self):
+        binapprox = self.create_problem([1, 1, 1, 0, 0, 0], 4.0, 3.0, [1, 0])
+        binapprox.set_valid_controls_for_interval((0.0, 2.0), [1, 0])
+        CombinaBnB(binapprox).solve(verbosity=0)
+
+        np.testing.assert_array_equal(binapprox.b_bin[0], [1, 1, 1, 0, 0, 0])
 
 
 class MinDownTimeOnNonUniformGridTest(unittest.TestCase):

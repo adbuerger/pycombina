@@ -208,6 +208,11 @@ bool CombinaBnBSolver::control_activation_forbidden(
         return true;
     }
 
+    // the minimum up time only applies when a control is activated
+    if (b_active_child == b_active_parent) {
+        min_up_time_fulfilled = min_up_time[b_active_child];
+    }
+
     do {
 
         if (b_valid[b_active_child][depth_child_test] != 1) {
