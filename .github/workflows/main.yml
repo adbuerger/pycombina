@@ -6,6 +6,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-22.04
+    env:
+      # abort on out-of-bounds access in the solver extension
+      CPPFLAGS: -D_GLIBCXX_ASSERTIONS
     strategy:
       matrix:
         python-version: ["3.8", "3.9", "3.10", "3.11", "3.12"]

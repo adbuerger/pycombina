@@ -64,6 +64,19 @@ For using the MILP-based combinatorial integral approximation solver ``pycombina
 For running the webservice-example in ``examples/webservice_example.py``, Flask [#f9]_ is required.
 
 
+Run the tests
+-------------
+
+To run the tests, install pycombina including its development dependencies from within the cloned directory:
+
+.. code:: Bash
+
+    CPPFLAGS=-D_GLIBCXX_ASSERTIONS pip install ".[dev]"
+    pytest
+
+With GCC on Linux, ``-D_GLIBCXX_ASSERTIONS`` makes the BnB solver extension abort on out-of-bounds memory access, which might otherwise remain undetected. The flag is not needed for regular use.
+
+
 Install on Windows 10
 ---------------------
 
