@@ -37,11 +37,6 @@
 
 namespace py = pybind11;
 
-#ifndef NDEBUG
-unsigned int Node::n_add = 0;
-unsigned int Node::n_delete = 0;
-#endif
-
 
 template <class Map, class Key = typename Map::key_type, class Value = typename Map::mapped_type>
 static Value get_with_default(const Map& map, const Key& key, const Value& def) {
@@ -577,10 +572,6 @@ void CombinaBnBSolver::add_nodes_to_queue(const NodePtr& parent_node) {
 
     node_queue->push(children);
 
-    #ifndef NDEBUG
-    Node::n_add += children.size();
-    #endif
-
     if(parent_node && monitor_) {
         if(!node_feasible) {
             monitor_->on_change(parent_node, NODE_INFEASIBLE);
@@ -614,14 +605,6 @@ void CombinaBnBSolver::retrieve_solution() {
     }
    
     best_node.reset();
-
-    #ifndef NDEBUG
-    py::print("Debug information:");
-    py::print("Nodes added:", Node::n_add);
-    py::print("Nodes deleted:", Node::n_delete);
-    py::print("Nodes not deleted:", Node::n_add - Node::n_delete);
-    #endif
-
 }
 
 
