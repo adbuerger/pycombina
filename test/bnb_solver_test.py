@@ -168,12 +168,19 @@ class CompareWithEnumerationTest(unittest.TestCase):
 
             best_error = best_error_by_enumeration(dt, b_rel, **constraints)
 
-            if np.isinf(best_error):
-                continue
-
-            CombinaBnB(binapprox).solve(verbosity=0)
+            combina = CombinaBnB(binapprox)
 
             with self.subTest(problem=k, constraints=constraints, dt=dt):
+                if np.isinf(best_error):
+                    with self.assertRaises(RuntimeError):
+                        combina.solve(verbosity=0)
+
+                    self.assertEqual(combina.status, "Infeasible")
+                    continue
+
+                combina.solve(verbosity=0)
+
+                self.assertEqual(combina.status, "Optimal solution found")
                 self.assertTrue(np.all(binapprox.b_bin.sum(axis=0) == 1))
 
                 schedule = binapprox.b_bin.argmax(axis=0)
@@ -309,6 +316,53 @@ class MaxUpTimeTest(unittest.TestCase):
 
     def test_active_time_before_horizon_does_not_count(self):
         self.solve([1, 0])
+
+
+class NoSolutionTest(unittest.TestCase):
+    def setUp(self):
+        self.binapprox = BinApprox(np.arange(7.0), np.full((2, 6), 0.5))
+
+    def assert_no_solution(self, status, **options):
+        combina = CombinaBnB(self.binapprox)
+
+        with self.assertRaisesRegex(RuntimeError, status):
+            combina.solve(verbosity=0, **options)
+
+        self.assertEqual(combina.status, status)
+
+        self.assertFalse(hasattr(self.binapprox, "b_bin"))
+        self.assertFalse(hasattr(self.binapprox, "eta"))
+
+    def test_infeasible(self):
+        self.binapprox.set_valid_controls_for_interval((2.0, 3.0), [0, 0])
+        self.assert_no_solution("Infeasible")
+
+    def test_infeasible_in_first_interval(self):
+        self.binapprox.set_valid_controls_for_interval((0.0, 1.0), [0, 0])
+        self.assert_no_solution("Infeasible")
+
+    def test_max_iter_reached_before_first_solution(self):
+        self.assert_no_solution("Maximum number of iterations exceeded", max_iter=1)
+
+    def test_max_cpu_time_reached_before_first_solution(self):
+        self.assert_no_solution("Maximum CPU time exceeded", max_cpu_time=0.0)
+
+    def test_max_iter_reached_after_first_solution(self):
+        combina = CombinaBnB(self.binapprox)
+        combina.solve(verbosity=0, max_iter=10)
+
+        self.assertEqual(combina.status, "Maximum number of iterations exceeded")
+        np.testing.assert_array_equal(self.binapprox.b_bin.sum(axis=0), np.ones(6))
+
+    def test_error_as_large_as_horizon_is_feasible(self):
+        b_rel = np.array([np.ones(3), np.full(3, 1e-20)])
+
+        binapprox = BinApprox(np.arange(4.0), b_rel, binary_threshold=0.0)
+        binapprox.set_valid_controls_for_interval((0.0, 3.0), [0, 1])
+        CombinaBnB(binapprox).solve(verbosity=0)
+
+        np.testing.assert_array_equal(binapprox.b_bin[1], np.ones(3))
+        self.assertAlmostEqual(binapprox.eta, 3.0)
 
 
 class NoSwitchesAllowedTest(unittest.TestCase):

@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <queue>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <stdexcept>
@@ -89,7 +90,7 @@ CombinaBnBSolver::CombinaBnBSolver(std::vector<double> const & dt,
 
       node_queue(nullptr),
       best_node(nullptr),
-      ub_bnb(0.0),
+      ub_bnb(std::numeric_limits<double>::infinity()),
 
       b_bin(b_rel.size(), std::vector<unsigned int>(b_rel[0].size(), 0)),
   
@@ -123,18 +124,8 @@ CombinaBnBSolver::~CombinaBnBSolver(){
 
 void CombinaBnBSolver::prepare_bnb() {
 
-    compute_initial_upper_bound();
     precompute_sum_of_etas();
 
-}
-
-
-void CombinaBnBSolver::compute_initial_upper_bound() {
-
-    for(unsigned int i = 0; i < n_t; i++) {
-
-        ub_bnb += dt[i];
-    }
 }
 
 
@@ -449,14 +440,26 @@ void CombinaBnBSolver::run_bnb() {
         streamObj << "\n    User interrupt";
         status = 5;
 
+    } else if (n_sol == 0) {
+
+        streamObj << "\n    Problem is infeasible";
+        status = 6;
+
     } else {
 
         streamObj << "\n    Optimal solution found";
         status = 2;
     }
 
-    streamObj << std::scientific << "\n\n    Best solution:    " << ub_bnb
-        << "\n    Total iterations: " << s_n_iter 
+    streamObj << std::scientific << "\n\n    Best solution:    ";
+
+    if (n_sol > 0) {
+        streamObj << ub_bnb;
+    } else {
+        streamObj << "none";
+    }
+
+    streamObj << "\n    Total iterations: " << s_n_iter 
         << "\n    Total runtime:    " << solution_time
         << " s";
 

@@ -59,7 +59,8 @@ class CombinaBnB():
         2: "Optimal solution found",
         3: "Maximum number of iterations exceeded",
         4: "Maximum CPU time exceeded",
-        5: "User interrupt"
+        5: "User interrupt",
+        6: "Infeasible"
     }
 
 
@@ -155,6 +156,10 @@ class CombinaBnB():
 
             self._bnb_solver.stop()
 
+        if self._bnb_solver.get_num_sol() == 0:
+
+            raise RuntimeError("No solution found, solver status: " + self.status)
+
         self._binapprox_p.set_b_bin(self._bnb_solver.get_b_bin())
         self._binapprox_p.set_eta(self._bnb_solver.get_eta())
 
@@ -206,6 +211,12 @@ class CombinaBnB():
                           the console, possible values are 0 (no output),
                           1 (show results only), 2 (show iterations). 
                         *Default:* True.
+
+        :raises RuntimeError: If no solution was found, either because the
+                              problem is infeasible or because a solver limit
+                              was reached before. The reason is available from
+                              **status**. The binary approximation problem is
+                              not modified in this case.
         '''
 
         self._setup_warm_start(use_warm_start = use_warm_start)

@@ -83,7 +83,6 @@ public:
 private:
     
     void prepare_bnb();
-    void compute_initial_upper_bound();
     void precompute_sum_of_etas();
 
     bool control_activation_forbidden(unsigned int const b_active_child,

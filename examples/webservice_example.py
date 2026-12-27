@@ -167,7 +167,11 @@ def solve():
     binapprox = set_binapprox_options(binapprox, problem_definition)
 
     solver = setup_solver(problem_definition)(binapprox)
-    solver.solve()
+
+    try:
+        solver.solve()
+    except Exception as e:
+        raise InvalidUsage(str(e), status_code = 500)
 
     response = jsonify({ \
         'solver': type(solver).__name__, \

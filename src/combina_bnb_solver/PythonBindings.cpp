@@ -69,6 +69,7 @@ PYBIND11_MODULE(_combina_bnb_solver, m)
 
         .def("get_eta", &CombinaBnBSolver::get_eta)
         .def("get_b_bin", &CombinaBnBSolver::get_b_bin)
+        .def("get_num_sol", &CombinaBnBSolver::get_num_sol)
         .def("get_status", &CombinaBnBSolver::get_status)
         .def("get_solution_time", &CombinaBnBSolver::get_solution_time)
 
