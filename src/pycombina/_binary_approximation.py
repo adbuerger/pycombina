@@ -263,7 +263,7 @@ class BinApproxBase(ABC):
 
     def set_b_bin(self, b_bin: Union[list, np.ndarray]) -> None:
 
-        b_bin = np.atleast_2d(b_bin)
+        b_bin = np.atleast_2d(np.asarray(b_bin, dtype = float))
 
         if not b_bin.shape[1] == self._t.size-1:
 
@@ -833,6 +833,7 @@ class BinApproxPreprocessed(BinApproxBase):
 
     def _copy_problem_information(self):
         
+        self._t = self._binapprox.t
         self._b_rel = self._binapprox.b_rel
         self._b_valid = self._binapprox.b_valid
 
@@ -847,92 +848,11 @@ class BinApproxPreprocessed(BinApproxBase):
         self._cia_norm = self._binapprox.cia_norm
 
 
-    def _determine_active_controls(self) -> None:
-
-        b_active = []
-        b_inactive = []
-
-        for k, b_rel_k in enumerate(self._b_rel):
-
-            if not np.all(b_rel_k == 0):
-
-                b_active.append(k)
-            
-            else:
-
-                b_inactive.append(k)                
-
-        self._b_active = np.asarray(b_active)
-        self._b_inactive = np.asarray(b_inactive)
-
-
-    def _determine_active_time_points(self) -> None:
-
-        if self._binapprox.reduce_problem_size_before_solve:
-
-            # --> TBD! reduce_problem_size etc.
-
-            t_active = range(self._binapprox.n_t)
-            t_inactive = []
-
-        else:
-
-            t_active = range(self._binapprox.n_t)
-            t_inactive = []
-
-        self._t_active = np.asarray(t_active)
-        self._t_inactive = np.asarray(t_inactive)
-
-
-    def _remove_inactive_controls(self) -> None:
-
-        self._t = np.append(self._binapprox.t[self._t_active], self._binapprox.t[-1])
-
-        self._b_rel = self._b_rel[np.ix_(self._b_active, self._t_active)]
-        self._b_valid = self._b_valid[np.ix_(self._b_active, self._t_active)]
-        self._b_adjacencies = self._b_adjacencies[np.ix_(self._b_active, self._b_active)]
-
-        self._n_max_switches = self._n_max_switches[self._b_active]
-        self._min_up_times = self._min_up_times[self._b_active]
-        self._min_down_times = self._min_down_times[self._b_active]
-        self._max_up_times = self._max_up_times[self._b_active]
-        self._total_max_up_times = self._total_max_up_times[self._b_active]
-   
-        self._b_bin_pre = self._b_bin_pre[self._b_active]
-
-
     def __init__(self, binapprox: BinApprox) -> None:
 
         self._set_orignal_binapprox_problem(binapprox)
         self._copy_problem_information()
-        self._determine_active_controls()
-        self._determine_active_time_points()
-        self._remove_inactive_controls()
 
         self._determine_number_of_control_intervals()
         self._determine_number_of_controls()
         self._compute_time_grid_from_time_points()
-
-
-    def _add_inactive_controls(self) -> None:
-
-        b_bin = np.zeros(( \
-            self._b_active.size + self._b_inactive.size, \
-            self._t_active.size + self._t_inactive.size))
-
-        b_bin[np.ix_(self._b_active, self._t_active)] = self._b_bin
-
-        self._b_bin = b_bin
-
-
-    def _add_inactive_time_points(self) -> None:
-
-        # --> TBD! reduce_problem_size etc.
-
-        pass
-
-
-    def inflate_solution(self) -> None:
-
-        self._add_inactive_controls()
-        self._add_inactive_time_points()

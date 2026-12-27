@@ -166,7 +166,6 @@ class CombinaBnB():
 
     def _set_solution(self):
 
-        self._binapprox_p.inflate_solution()
         self._binapprox.set_b_bin(self._binapprox_p.b_bin)
         self._binapprox.set_eta(self._binapprox_p.eta)
 

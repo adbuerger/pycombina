@@ -135,6 +135,10 @@ class CompareWithEnumerationTest(unittest.TestCase):
                 else rng.choice([0.5, 1.0, 2.0], self.n_t)
             )
             b_rel = rng.random((n_c, self.n_t))
+
+            if k % 3 == 0:
+                b_rel[rng.integers(n_c)] = 0.0
+
             b_rel /= b_rel.sum(axis=0)
 
             constraints = {
@@ -363,6 +367,28 @@ class NoSolutionTest(unittest.TestCase):
 
         np.testing.assert_array_equal(binapprox.b_bin[1], np.ones(3))
         self.assertAlmostEqual(binapprox.eta, 3.0)
+
+
+class ZeroRelaxedControlTest(unittest.TestCase):
+    def setUp(self):
+        self.binapprox = BinApprox(np.arange(5.0), np.array([np.ones(4), np.zeros(4)]))
+
+    def test_only_valid_control(self):
+        self.binapprox.set_valid_controls_for_interval((1.0, 2.0), [0, 1])
+        CombinaBnB(self.binapprox).solve(verbosity=0)
+
+        np.testing.assert_array_equal(
+            self.binapprox.b_bin, [[1, 0, 1, 1], [0, 1, 0, 0]]
+        )
+        self.assertAlmostEqual(self.binapprox.eta, 1.0)
+
+    def test_previously_active_control(self):
+        self.binapprox.set_n_max_switches([4, 0])
+        self.binapprox.set_b_bin_pre([0, 1])
+        CombinaBnB(self.binapprox).solve(verbosity=0)
+
+        np.testing.assert_array_equal(self.binapprox.b_bin, [[0] * 4, [1] * 4])
+        self.assertAlmostEqual(self.binapprox.eta, 4.0)
 
 
 class NoSwitchesAllowedTest(unittest.TestCase):
