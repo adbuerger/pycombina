@@ -85,7 +85,7 @@ CombinaBnBSolver::CombinaBnBSolver(std::vector<double> const & dt,
       b_active_pre(b_active_pre),
 
       sum_eta(2, std::vector<std::vector<double>> (b_rel.size(), 
-        std::vector<double> (b_rel[0].size()))),
+        std::vector<double> (b_rel[0].size() + 1, 0.0))),
 
       node_queue(nullptr),
       best_node(nullptr),
@@ -140,12 +140,12 @@ void CombinaBnBSolver::compute_initial_upper_bound() {
 
 void CombinaBnBSolver::precompute_sum_of_etas() {
 
+    // sum_eta[.][i][j] accumulates the intervals j, ..., n_t-1. The additional
+    // entry at n_t remains 0, as no intervals are left at the end of the horizon.
+
     for(unsigned int i = 0; i < n_c; i++) {
 
-        sum_eta[0][i][n_t-1] = dt[n_t-1] * (b_rel[i][n_t-1]);
-        sum_eta[1][i][n_t-1] = dt[n_t-1] * (b_rel[i][n_t-1] - 1.0);
-
-        for(int j = n_t-2; j >= 0; j--) {
+        for(int j = n_t-1; j >= 0; j--) {
 
             sum_eta[0][i][j] = sum_eta[0][i][j+1] + dt[j] * b_rel[i][j];
             sum_eta[1][i][j] = sum_eta[1][i][j+1] + dt[j] * (b_rel[i][j] - 1.0);
@@ -239,6 +239,11 @@ void CombinaBnBSolver::compute_child_node_properties(
     if (b_active_child == b_active_parent) {
         min_up_time_fulfilled = min_up_time[b_active_child];
     }
+    else if (b_active_parent < n_c) {
+
+        // parent control is deactivated: start its minimum down time, reduced in the loop below
+        min_down_time_child[b_active_parent] = min_down_time[b_active_parent];
+    }
 
     do {
 
@@ -268,7 +273,6 @@ void CombinaBnBSolver::compute_child_node_properties(
 
         sigma_child[b_active_parent]++;
         sigma_child[b_active_child]++;
-        min_down_time_child[b_active_parent]= fmax(0, min_down_time[b_active_parent] - dt[*depth_child]);
 
         if (sigma_child[b_active_parent] == n_max_switches[b_active_parent]) {
 

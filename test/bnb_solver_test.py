@@ -16,11 +16,187 @@
 # You should have received a copy of the GNU Lesser General Public License
 # along with pycombina. If not, see <http://www.gnu.org/licenses/>.
 
+import itertools
 import unittest
 
 import numpy as np
 
 from pycombina import BinApprox, CombinaBnB
+
+
+def approximation_error(dt, b_rel, b_bin):
+    return np.abs(np.cumsum((b_rel - b_bin) * dt, axis=-1)).max(axis=(-2, -1))
+
+
+def active_periods(schedule):
+    switches = np.flatnonzero(np.diff(schedule)) + 1
+    limits = [0, *switches, len(schedule)]
+
+    return [(schedule[i], i, j) for i, j in zip(limits[:-1], limits[1:])]
+
+
+def is_feasible(
+    schedule,
+    dt,
+    n_max_switches=None,
+    min_up_times=None,
+    min_down_times=None,
+    b_bin_pre=None,
+):
+    n_t = len(schedule)
+    periods = active_periods(schedule)
+    c_pre = None if b_bin_pre is None else int(np.argmax(b_bin_pre))
+
+    if c_pre is not None and schedule[0] != c_pre:
+        # The previously active control is deactivated at the first time point
+        periods.insert(0, (c_pre, 0, 0))
+
+    for p, (c, i, j) in enumerate(periods):
+        # Controls active before the horizon have already fulfilled their minimum up time
+        continued = i == 0 and c == c_pre
+
+        if (
+            (min_up_times is not None and j < n_t)
+            and not continued
+            and (dt[i:j].sum() < min_up_times[c] - 1e-9)
+        ):
+            return False
+
+        if min_down_times is not None:
+            next_start = next((k for d, k, _ in periods[p + 1 :] if d == c), None)
+            if (
+                next_start is not None
+                and dt[j:next_start].sum() < min_down_times[c] - 1e-9
+            ):
+                return False
+
+    if n_max_switches is not None:
+        if c_pre is not None:
+            schedule = np.append(c_pre, schedule)
+
+        # Every change is a switch for the deactivated and the activated control
+        for c, n_max in enumerate(n_max_switches):
+            active = np.asarray(schedule) == c
+            if np.count_nonzero(active[1:] != active[:-1]) > n_max:
+                return False
+
+    return True
+
+
+def best_error_by_enumeration(dt, b_rel, **constraints):
+    n_c, n_t = b_rel.shape
+
+    # Dimensions of b_bin: schedule, control, time interval
+    schedules = np.array(list(itertools.product(range(n_c), repeat=n_t)))
+    b_bin = np.eye(n_c)[schedules].transpose(0, 2, 1)
+    errors = approximation_error(dt, b_rel, b_bin)
+
+    for k in np.argsort(errors):
+        if is_feasible(schedules[k], dt, **constraints):
+            return errors[k]
+
+    return np.inf
+
+
+class CompareWithEnumerationTest(unittest.TestCase):
+    n_problems = 300
+    n_t = 6
+
+    def compare(self, constraint_names, uniform_grid):
+        rng = np.random.default_rng(0)
+
+        for k in range(self.n_problems):
+            n_c = rng.integers(2, 4)
+            dt = (
+                np.ones(self.n_t)
+                if uniform_grid
+                else rng.choice([0.5, 1.0, 2.0], self.n_t)
+            )
+            b_rel = rng.random((n_c, self.n_t))
+            b_rel /= b_rel.sum(axis=0)
+
+            constraints = {
+                "n_max_switches": rng.integers(1, 5, n_c),
+                "min_up_times": rng.integers(1, 4, n_c).astype(float),
+                "min_down_times": rng.integers(1, 4, n_c).astype(float),
+            }
+            constraints = {name: constraints[name] for name in constraint_names}
+
+            if k % 2 == 1:
+                constraints["b_bin_pre"] = np.eye(n_c, dtype=int)[rng.integers(n_c)]
+
+            # Do not clamp small values, so that b_rel is the same for the comparison
+            binapprox = BinApprox(
+                np.append(0.0, np.cumsum(dt)), b_rel.copy(), binary_threshold=0.0
+            )
+
+            for name, value in constraints.items():
+                getattr(binapprox, "set_" + name)(value)
+
+            CombinaBnB(binapprox).solve(verbosity=0)
+
+            with self.subTest(problem=k, constraints=constraints, dt=dt):
+                self.assertTrue(np.all(binapprox.b_bin.sum(axis=0) == 1))
+
+                schedule = binapprox.b_bin.argmax(axis=0)
+
+                self.assertTrue(is_feasible(schedule, dt, **constraints), schedule)
+                self.assertAlmostEqual(
+                    binapprox.eta, approximation_error(dt, b_rel, binapprox.b_bin)
+                )
+                self.assertAlmostEqual(
+                    binapprox.eta, best_error_by_enumeration(dt, b_rel, **constraints)
+                )
+
+    def test_no_constraints(self):
+        for uniform_grid in [True, False]:
+            self.compare([], uniform_grid=uniform_grid)
+
+    def test_n_max_switches(self):
+        for uniform_grid in [True, False]:
+            self.compare(["n_max_switches"], uniform_grid=uniform_grid)
+
+    def test_min_up_times(self):
+        for uniform_grid in [True, False]:
+            self.compare(["min_up_times"], uniform_grid=uniform_grid)
+
+    def test_min_down_times(self):
+        for uniform_grid in [True, False]:
+            self.compare(["min_down_times"], uniform_grid=uniform_grid)
+
+    def test_min_up_and_min_down_times(self):
+        for uniform_grid in [True, False]:
+            self.compare(["min_up_times", "min_down_times"], uniform_grid=uniform_grid)
+
+    def test_n_max_switches_and_min_up_and_min_down_times(self):
+        names = ["n_max_switches", "min_up_times", "min_down_times"]
+        for uniform_grid in [True, False]:
+            self.compare(names, uniform_grid=uniform_grid)
+
+
+class MinDownTimeOnNonUniformGridTest(unittest.TestCase):
+    def solve(self, t):
+        b_rel = np.array([[1.0, 0.0, 1.0, 1.0], [0.0, 1.0, 0.0, 0.0]])
+
+        binapprox = BinApprox(t, b_rel)
+        binapprox.set_min_down_times([3.0, 0.0])
+        CombinaBnB(binapprox).solve(verbosity=0)
+
+        return binapprox
+
+    def test_reactivation_too_early(self):
+        # Switching off control 0 in the second interval only lasts for 1.0
+        binapprox = self.solve([0.0, 1.0, 2.0, 5.0, 6.0])
+
+        np.testing.assert_array_equal(binapprox.b_bin[0], [1, 1, 1, 1])
+        self.assertAlmostEqual(binapprox.eta, 1.0)
+
+    def test_reactivation_not_delayed(self):
+        # Switching off control 0 in the second interval lasts for 3.0
+        binapprox = self.solve([0.0, 3.0, 6.0, 7.0, 8.0])
+
+        np.testing.assert_array_equal(binapprox.b_bin[0], [1, 0, 1, 1])
+        self.assertAlmostEqual(binapprox.eta, 0.0)
 
 
 class PreviouslyActiveControlTest(unittest.TestCase):
@@ -47,3 +223,20 @@ class PreviouslyActiveControlTest(unittest.TestCase):
 
     def test_no_previously_active_control(self):
         self.assertAlmostEqual(self.solve([0, 0]).eta, 0.0)
+
+
+class LastSwitchInLastIntervalTest(unittest.TestCase):
+    # Out-of-bounds reads are only detected reliably with -D_GLIBCXX_ASSERTIONS
+    def test_last_switch_in_last_interval(self):
+        for n_t in (2, 6, 7, 50):
+            b_rel = np.zeros((2, n_t))
+            b_rel[0, :-1] = 1.0
+            b_rel[1, -1] = 1.0
+
+            binapprox = BinApprox(np.arange(n_t + 1.0), b_rel.copy())
+            binapprox.set_n_max_switches([1, 1])
+            CombinaBnB(binapprox).solve(verbosity=0)
+
+            with self.subTest(n_t=n_t):
+                np.testing.assert_array_equal(binapprox.b_bin, b_rel)
+                self.assertAlmostEqual(binapprox.eta, 0.0)
