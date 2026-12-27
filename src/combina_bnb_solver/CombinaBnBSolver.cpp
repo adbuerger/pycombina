@@ -213,9 +213,19 @@ bool CombinaBnBSolver::control_activation_forbidden(
         min_up_time_fulfilled = min_up_time[b_active_child];
     }
 
+    // a control that uses its last switch stays active until the end of the horizon
+    bool const is_last_switch = (b_active_child != b_active_parent) && (b_active_parent < n_c) &&
+        (sigma_child[b_active_child] + 1 == n_max_switches[b_active_child]);
+
     do {
 
         if (b_valid[b_active_child][depth_child_test] != 1) {
+
+            return true;
+        }
+
+        // from the second interval on, the control must be allowed to stay active
+        if ((depth_child_test > depth_child) && (b_adjacencies[b_active_child][b_active_child] == 0)) {
 
             return true;
         }
@@ -225,7 +235,7 @@ bool CombinaBnBSolver::control_activation_forbidden(
         total_up_time_child_test[b_active_child] += dt[depth_child_test];
         depth_child_test++;
 
-    } while((min_up_time[b_active_child] > min_up_time_fulfilled) && (depth_child_test < n_t));
+    } while((is_last_switch || (min_up_time[b_active_child] > min_up_time_fulfilled)) && (depth_child_test < n_t));
 
     return (up_time_child_test[b_active_child] > max_up_time[b_active_child] ||
         total_up_time_child_test[b_active_child] > total_max_up_time[b_active_child]);

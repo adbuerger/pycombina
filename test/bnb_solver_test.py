@@ -41,13 +41,20 @@ def is_feasible(
     n_max_switches=None,
     min_up_times=None,
     min_down_times=None,
+    total_max_up_times=None,
     b_valid=None,
+    b_adjacencies=None,
     b_bin_pre=None,
 ):
     n_t = len(schedule)
 
     if b_valid is not None and not np.all(b_valid[schedule, np.arange(n_t)]):
         return False
+
+    if total_max_up_times is not None:
+        for c, total_max_up_time in enumerate(total_max_up_times):
+            if dt[schedule == c].sum() > total_max_up_time + 1e-9:
+                return False
 
     periods = active_periods(schedule)
     c_pre = None if b_bin_pre is None else int(np.argmax(b_bin_pre))
@@ -75,10 +82,15 @@ def is_feasible(
             ):
                 return False
 
-    if n_max_switches is not None:
-        if c_pre is not None:
-            schedule = np.append(c_pre, schedule)
+    if c_pre is not None:
+        schedule = np.append(c_pre, schedule)
 
+    if (b_adjacencies is not None) and (
+        not np.all(b_adjacencies[schedule[1:], schedule[:-1]])
+    ):
+        return False
+
+    if n_max_switches is not None:
         # Every change is a switch for the deactivated and the activated control
         for c, n_max in enumerate(n_max_switches):
             active = np.asarray(schedule) == c
@@ -124,7 +136,9 @@ class CompareWithEnumerationTest(unittest.TestCase):
                 "n_max_switches": rng.integers(1, 5, n_c),
                 "min_up_times": rng.integers(1, 4, n_c).astype(float),
                 "min_down_times": rng.integers(1, 4, n_c).astype(float),
+                "total_max_up_times": rng.integers(2, 6, n_c).astype(float),
                 "b_valid": rng.random((n_c, self.n_t)) < 0.7,
+                "b_adjacencies": rng.random((n_c, n_c)) < 0.7,
             }
             constraints = {name: constraints[name] for name in constraint_names}
 
@@ -140,6 +154,9 @@ class CompareWithEnumerationTest(unittest.TestCase):
                 if name == "b_valid":
                     for t, t_next, valid in zip(binapprox.t, binapprox.t[1:], value.T):
                         binapprox.set_valid_controls_for_interval((t, t_next), valid)
+                elif name == "b_adjacencies":
+                    for c in range(n_c):
+                        binapprox.set_valid_control_transitions(c, value[:, c])
                 else:
                     getattr(binapprox, "set_" + name)(value)
 
@@ -202,6 +219,56 @@ class CompareWithEnumerationTest(unittest.TestCase):
         names = ["min_up_times", "min_down_times", "b_valid"]
         for uniform_grid in [True, False]:
             self.compare(names, uniform_grid=uniform_grid)
+
+    def test_total_max_up_times(self):
+        names = ["total_max_up_times"]
+        for uniform_grid in [True, False]:
+            self.compare(names, uniform_grid=uniform_grid)
+
+    def test_valid_control_transitions(self):
+        names = ["b_adjacencies"]
+        for uniform_grid in [True, False]:
+            self.compare(names, uniform_grid=uniform_grid)
+
+    def test_min_up_times_and_valid_control_transitions(self):
+        names = ["min_up_times", "b_adjacencies"]
+        for uniform_grid in [True, False]:
+            self.compare(names, uniform_grid=uniform_grid)
+
+    def test_n_max_switches_and_total_max_up_times(self):
+        names = ["n_max_switches", "total_max_up_times"]
+        for uniform_grid in [True, False]:
+            self.compare(names, uniform_grid=uniform_grid)
+
+    def test_n_max_switches_and_valid_controls(self):
+        names = ["n_max_switches", "b_valid"]
+        for uniform_grid in [True, False]:
+            self.compare(names, uniform_grid=uniform_grid)
+
+    def test_n_max_switches_and_valid_control_transitions(self):
+        names = ["n_max_switches", "b_adjacencies"]
+        for uniform_grid in [True, False]:
+            self.compare(names, uniform_grid=uniform_grid)
+
+
+class LastSwitchWithOtherConstraintsTest(unittest.TestCase):
+    def setUp(self):
+        self.binapprox = BinApprox(np.arange(7.0), np.full((2, 6), 0.5))
+        self.binapprox.set_n_max_switches([1, 1])
+
+    def test_control_invalid_after_last_switch(self):
+        self.binapprox.set_valid_controls_for_interval((0.0, 1.0), [1, 0])
+        self.binapprox.set_valid_controls_for_interval((5.0, 6.0), [1, 0])
+        CombinaBnB(self.binapprox).solve(verbosity=0)
+
+        np.testing.assert_array_equal(self.binapprox.b_bin[0], np.ones(6))
+
+    def test_total_max_up_time_after_last_switch(self):
+        self.binapprox.set_total_max_up_times([6.0, 2.0])
+        self.binapprox.set_valid_controls_for_interval((0.0, 1.0), [1, 0])
+        CombinaBnB(self.binapprox).solve(verbosity=0)
+
+        np.testing.assert_array_equal(self.binapprox.b_bin[0], [1, 1, 1, 1, 0, 0])
 
 
 class MinUpTimeWithValidControlsTest(unittest.TestCase):
