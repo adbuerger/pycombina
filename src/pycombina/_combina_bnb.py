@@ -173,7 +173,9 @@ class CombinaBnB():
     def solve(self, use_warm_start: bool = False , **kwargs):
 
         '''
-        Solve the combinatorial integral approximation problem.
+        Solve the combinatorial integral approximation problem. Every call
+        starts from the beginning, with the current settings of the binary
+        approximation problem and the options given in this call.
 
         :param use_warm_start: If a binary solution is already contained in the
                                given binary approximation problem, use it to
@@ -219,6 +221,10 @@ class CombinaBnB():
         '''
 
         self._setup_warm_start(use_warm_start = use_warm_start)
+
+        # The solver cannot be restarted, so that every call needs a new one
+        self._setup_bnb(self._binapprox)
+
         self._run_solver(use_warm_start = use_warm_start, **kwargs)
         self._set_solution()
 

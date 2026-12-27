@@ -369,6 +369,55 @@ class NoSolutionTest(unittest.TestCase):
         self.assertAlmostEqual(binapprox.eta, 3.0)
 
 
+class SolveAgainTest(unittest.TestCase):
+    def setUp(self):
+        b_rel = np.random.default_rng(0).random((3, 12))
+        b_rel /= b_rel.sum(axis=0)
+
+        self.binapprox = BinApprox(np.arange(13.0), b_rel)
+        self.binapprox.set_n_max_switches([3, 3, 3])
+        CombinaBnB(self.binapprox).solve(verbosity=0)
+
+        self.b_bin = self.binapprox.b_bin
+        self.eta = self.binapprox.eta
+        self.combina = CombinaBnB(self.binapprox)
+
+    def solve_again(self, **options):
+        self.combina.solve(verbosity=0, **options)
+
+        self.assertEqual(self.combina.status, "Optimal solution found")
+        np.testing.assert_array_equal(self.binapprox.b_bin, self.b_bin)
+        self.assertAlmostEqual(self.binapprox.eta, self.eta)
+
+    def test_after_optimal_solution(self):
+        self.solve_again()
+        self.solve_again()
+
+    def test_after_max_iter_reached(self):
+        self.combina.solve(verbosity=0, max_iter=15)
+        self.assertGreater(self.binapprox.eta, self.eta)
+
+        self.solve_again(max_iter=1000000)
+
+    def test_options_of_previous_call_are_not_kept(self):
+        self.combina.solve(verbosity=0, max_iter=15)
+        self.solve_again()
+
+    def test_after_no_solution_found(self):
+        with self.assertRaises(RuntimeError):
+            self.combina.solve(verbosity=0, max_iter=1)
+
+        self.solve_again()
+
+    def test_constraints_changed_after_first_call(self):
+        self.combina.solve(verbosity=0)
+        self.binapprox.set_n_max_switches([0, 0, 0])
+        self.binapprox.set_valid_controls_for_interval((5.0, 6.0), [0, 0, 1])
+        self.combina.solve(verbosity=0)
+
+        np.testing.assert_array_equal(self.binapprox.b_bin[2], np.ones(12))
+
+
 class ZeroRelaxedControlTest(unittest.TestCase):
     def setUp(self):
         self.binapprox = BinApprox(np.arange(5.0), np.array([np.ones(4), np.zeros(4)]))
