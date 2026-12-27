@@ -75,8 +75,7 @@ PYBIND11_MODULE(_combina_bnb_solver, m)
 
         .def_property_readonly_static("search_strategies", [](py::object) { return NodeQueue::get_types(); })
 
-        .def("run", &combina_wrap_run, py::arg("use_warm_start"))
-        .def("stop", &CombinaBnBSolver::stop);
+        .def("run", &combina_wrap_run, py::arg("use_warm_start"));
 }
 
 

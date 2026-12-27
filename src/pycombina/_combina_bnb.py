@@ -18,22 +18,12 @@
 # You should have received a copy of the GNU Lesser General Public License
 # along with pycombina. If not, see <http://www.gnu.org/licenses/>.
 
-import signal
 from typing import Union
 
 import numpy as np
 
 from ._binary_approximation import BinApprox, BinApproxPreprocessed
 from ._combina_bnb_solver import CombinaBnBSolver
-
-
-def handle_interrupt(signum, frame):
-    
-    # pretty hacky, should be improved
-
-    if signum == signal.SIGINT:
-    
-        a.stop()
 
 
 class CombinaBnB():
@@ -150,13 +140,7 @@ class CombinaBnB():
 
 
     def _run_solver(self, use_warm_start: bool, **kwargs) -> None:
-        try:
-            
-            self._bnb_solver.run(use_warm_start, **kwargs)
-
-        except KeyboardInterrupt:
-
-            self._bnb_solver.stop()
+        self._bnb_solver.run(use_warm_start, **kwargs)
 
         if self._bnb_solver.get_num_sol() == 0:
 
@@ -181,6 +165,9 @@ class CombinaBnB():
         Solve the combinatorial integral approximation problem. Every call
         starts from the beginning, with the current settings of the binary
         approximation problem and the options given in this call.
+
+        The solver can be interrupted with Ctrl-C. The best solution found so
+        far is returned in this case, and **status** is "User interrupt".
 
         :param use_warm_start: If a binary solution is already contained in the
                                given binary approximation problem, use it to
@@ -220,10 +207,11 @@ class CombinaBnB():
 
         :raises ValueError: If the search strategy is unknown.
         :raises RuntimeError: If no solution was found, either because the
-                              problem is infeasible or because a solver limit
-                              was reached before. The reason is available from
-                              **status**. The binary approximation problem is
-                              not modified in this case.
+                              problem is infeasible or because the solver
+                              reached a limit or was interrupted before. The
+                              reason is available from **status**. The binary
+                              approximation problem is not modified in this
+                              case.
         '''
 
         self._setup_warm_start(use_warm_start = use_warm_start)

@@ -17,6 +17,9 @@
 # along with pycombina. If not, see <http://www.gnu.org/licenses/>.
 
 import itertools
+import signal
+import threading
+import time
 import unittest
 
 import numpy as np
@@ -408,6 +411,57 @@ class SolverOptionsTest(unittest.TestCase):
 
         self.binapprox.set_cia_norm("max_norm")
         combina.solve(verbosity=0)
+
+
+class UserInterruptTest(unittest.TestCase):
+    n_t = 200
+
+    def setUp(self):
+        b_rel = np.random.default_rng(0).random((3, self.n_t))
+        b_rel /= b_rel.sum(axis=0)
+
+        self.binapprox = BinApprox(np.arange(self.n_t + 1.0), b_rel)
+
+    def solve_and_interrupt(self, delay=0.3, max_cpu_time=5.0):
+        combina = CombinaBnB(self.binapprox)
+        timer = threading.Timer(delay, signal.raise_signal, [signal.SIGINT])
+        timer.start()
+        start = time.monotonic()
+
+        try:
+            combina.solve(verbosity=0, max_iter=10**9, max_cpu_time=max_cpu_time)
+        finally:
+            runtime = time.monotonic() - start
+            timer.join()
+            self.assertEqual(combina.status, "User interrupt")
+            self.assertLess(runtime, 3.0)
+
+    def test_best_solution_is_returned(self):
+        self.binapprox.set_n_max_switches([40, 40, 40])
+        self.solve_and_interrupt()
+
+        np.testing.assert_array_equal(
+            self.binapprox.b_bin.sum(axis=0), np.ones(self.n_t)
+        )
+
+    def test_interrupt_shortly_before_the_end(self):
+        self.binapprox.set_n_max_switches([40, 40, 40])
+        self.solve_and_interrupt(delay=0.03, max_cpu_time=0.09)
+
+        np.testing.assert_array_equal(
+            self.binapprox.b_bin.sum(axis=0), np.ones(self.n_t)
+        )
+
+    def test_no_solution_found(self):
+        # Only the last interval is infeasible, which takes very long to detect
+        self.binapprox.set_valid_controls_for_interval(
+            (self.n_t - 1.0, self.n_t), [0, 0, 0]
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "User interrupt"):
+            self.solve_and_interrupt()
+
+        self.assertFalse(hasattr(self.binapprox, "b_bin"))
 
 
 class SolveAgainTest(unittest.TestCase):

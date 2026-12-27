@@ -51,6 +51,15 @@ static Value get_with_default(const Map& map, const Key& key, const Value& def) 
 }
 
 
+static void rethrow_unless_keyboard_interrupt(py::error_already_set const & error) {
+
+    if (!error.matches(PyExc_KeyboardInterrupt)) {
+
+        throw error;
+    }
+}
+
+
 CombinaBnBSolver::CombinaBnBSolver(std::vector<double> const & dt, 
                        std::vector<std::vector<double>> const & b_rel,
                        
@@ -105,6 +114,7 @@ CombinaBnBSolver::CombinaBnBSolver(std::vector<double> const & dt,
       solution_time(0.0),
 
       user_interrupt(false),
+      t_signal_check(clock()),
 
       status(1),
       monitor_(),
@@ -364,9 +374,7 @@ void CombinaBnBSolver::run_bnb() {
     std::clock_t t_end;
     
     if (verbosity > 0) {
-        py::gil_scoped_acquire lock;
-        py::print("Running Branch and Bound ... ");
-        py::print("");
+        print("Running Branch and Bound ... \n");
     }
 
     t_start = clock();
@@ -417,6 +425,9 @@ void CombinaBnBSolver::run_bnb() {
 
     node_queue->clear();
 
+    // Ctrl-C since the last check would otherwise raise an error after returning
+    check_for_user_interrupt();
+
     t_end = clock();
     solution_time = double(t_end- t_start) / CLOCKS_PER_SEC;
 
@@ -425,7 +436,12 @@ void CombinaBnBSolver::run_bnb() {
 
     std::ostringstream streamObj;
 
-    if (n_iter >= max_iter) {
+    if (user_interrupt) {
+
+        streamObj << "\n    User interrupt";
+        status = 5;
+
+    } else if (n_iter >= max_iter) {
 
         streamObj << "\n    Maximum number of iterations exceeded";
         status = 3;
@@ -434,11 +450,6 @@ void CombinaBnBSolver::run_bnb() {
 
         streamObj << "\n    Maximum CPU time exceeded";
         status = 4;
-
-    } else if (user_interrupt) {
-
-        streamObj << "\n    User interrupt";
-        status = 5;
 
     } else if (n_sol == 0) {
 
@@ -464,21 +475,8 @@ void CombinaBnBSolver::run_bnb() {
         << " s";
 
     if (verbosity > 0) {
-        py::gil_scoped_acquire lock;
-        py::print(streamObj.str());
-        py::print("\n");
+        print(streamObj.str() + "\n\n");
     }
-
-    /*
-
-    Restart is still bugyy and therefore disabled for now
-
-    user_interrupt = false;
-    terminate = false;
-    n_print = 0;
-    
-    */
-
 }
 
 
@@ -486,9 +484,43 @@ bool CombinaBnBSolver::termination_criterion_reached(int n_iter, std::clock_t t_
 
     std::clock_t t_current = clock();
 
+    // look for Ctrl-C about ten times per second, as this requires the GIL
+    if (double(t_current - t_signal_check) / CLOCKS_PER_SEC >= 0.1) {
+
+        t_signal_check = t_current;
+        check_for_user_interrupt();
+    }
+
     return ((n_iter >= max_iter) || 
         ((double(t_current - t_start) / CLOCKS_PER_SEC) >= max_cpu_time) ||
         user_interrupt);
+}
+
+
+void CombinaBnBSolver::check_for_user_interrupt() {
+
+    py::gil_scoped_acquire lock;
+
+    if (PyErr_CheckSignals() != 0) {
+
+        rethrow_unless_keyboard_interrupt(py::error_already_set());
+        user_interrupt = true;
+    }
+}
+
+
+void CombinaBnBSolver::print(std::string const & message) {
+
+    py::gil_scoped_acquire lock;
+
+    // Python also looks for Ctrl-C while printing
+    try {
+        py::print(message);
+    }
+    catch (py::error_already_set const & error) {
+        rethrow_unless_keyboard_interrupt(error);
+        user_interrupt = true;
+    }
 }
 
 
@@ -500,11 +532,9 @@ void CombinaBnBSolver::set_new_best_node(const NodePtr& active_node) {
 
 
 void CombinaBnBSolver::display_solution_update(bool solution_update, double runtime) {
-    py::gil_scoped_acquire lock;
-
     if ((verbosity > 1) && (n_print++ % 10 == 0)) {
 
-        py::print("    Iteration   Upper bound    Branches     Runtime (s)    ");
+        print("    Iteration   Upper bound    Branches     Runtime (s)    ");
     }
 
     std::string s_n_iter = std::to_string(n_iter);
@@ -532,7 +562,7 @@ void CombinaBnBSolver::display_solution_update(bool solution_update, double runt
     
     if (verbosity > 1) {
      
-        py::print(streamObj.str());
+        print(streamObj.str());
     }
 
 }
@@ -641,17 +671,6 @@ void CombinaBnBSolver::retrieve_solution() {
     }
    
     best_node.reset();
-}
-
-
-void CombinaBnBSolver::stop() {
-
-    // very dirty hack, should be improved
-
-    user_interrupt = true;
-
-    run_bnb();
-    retrieve_solution();
 }
 
 
