@@ -212,6 +212,11 @@ bool CombinaBnBSolver::control_activation_forbidden(
     if (b_active_child == b_active_parent) {
         min_up_time_fulfilled = min_up_time[b_active_child];
     }
+    else {
+
+        // the maximum up time starts again with each activation
+        up_time_child_test[b_active_child] = 0.0;
+    }
 
     // a control that uses its last switch stays active until the end of the horizon
     bool const is_last_switch = (b_active_child != b_active_parent) && (b_active_parent < n_c) &&
@@ -254,10 +259,15 @@ void CombinaBnBSolver::compute_child_node_properties(
     if (b_active_child == b_active_parent) {
         min_up_time_fulfilled = min_up_time[b_active_child];
     }
-    else if (b_active_parent < n_c) {
+    else {
 
-        // parent control is deactivated: start its minimum down time, reduced in the loop below
-        min_down_time_child[b_active_parent] = min_down_time[b_active_parent];
+        up_time_child[b_active_child] = 0.0;
+
+        if (b_active_parent < n_c) {
+
+            // parent control is deactivated: start its minimum down time, reduced in the loop below
+            min_down_time_child[b_active_parent] = min_down_time[b_active_parent];
+        }
     }
 
     do {

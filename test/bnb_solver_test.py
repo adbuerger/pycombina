@@ -41,6 +41,7 @@ def is_feasible(
     n_max_switches=None,
     min_up_times=None,
     min_down_times=None,
+    max_up_times=None,
     total_max_up_times=None,
     b_valid=None,
     b_adjacencies=None,
@@ -72,6 +73,10 @@ def is_feasible(
             and not continued
             and (dt[i:j].sum() < min_up_times[c] - 1e-9)
         ):
+            return False
+
+        # Only the active time within the horizon counts
+        if max_up_times is not None and dt[i:j].sum() > max_up_times[c] + 1e-9:
             return False
 
         if min_down_times is not None:
@@ -136,6 +141,7 @@ class CompareWithEnumerationTest(unittest.TestCase):
                 "n_max_switches": rng.integers(1, 5, n_c),
                 "min_up_times": rng.integers(1, 4, n_c).astype(float),
                 "min_down_times": rng.integers(1, 4, n_c).astype(float),
+                "max_up_times": rng.integers(2, 5, n_c).astype(float),
                 "total_max_up_times": rng.integers(2, 6, n_c).astype(float),
                 "b_valid": rng.random((n_c, self.n_t)) < 0.7,
                 "b_adjacencies": rng.random((n_c, n_c)) < 0.7,
@@ -220,6 +226,41 @@ class CompareWithEnumerationTest(unittest.TestCase):
         for uniform_grid in [True, False]:
             self.compare(names, uniform_grid=uniform_grid)
 
+    def test_max_up_times(self):
+        names = ["max_up_times"]
+        for uniform_grid in [True, False]:
+            self.compare(names, uniform_grid=uniform_grid)
+
+    def test_max_up_times_and_total_max_up_times(self):
+        names = ["max_up_times", "total_max_up_times"]
+        for uniform_grid in [True, False]:
+            self.compare(names, uniform_grid=uniform_grid)
+
+    def test_min_up_and_max_up_times(self):
+        names = ["min_up_times", "max_up_times"]
+        for uniform_grid in [True, False]:
+            self.compare(names, uniform_grid=uniform_grid)
+
+    def test_min_down_and_max_up_times(self):
+        names = ["min_down_times", "max_up_times"]
+        for uniform_grid in [True, False]:
+            self.compare(names, uniform_grid=uniform_grid)
+
+    def test_n_max_switches_and_max_up_times(self):
+        names = ["n_max_switches", "max_up_times"]
+        for uniform_grid in [True, False]:
+            self.compare(names, uniform_grid=uniform_grid)
+
+    def test_max_up_times_and_valid_controls(self):
+        names = ["max_up_times", "b_valid"]
+        for uniform_grid in [True, False]:
+            self.compare(names, uniform_grid=uniform_grid)
+
+    def test_max_up_times_and_valid_control_transitions(self):
+        names = ["max_up_times", "b_adjacencies"]
+        for uniform_grid in [True, False]:
+            self.compare(names, uniform_grid=uniform_grid)
+
     def test_total_max_up_times(self):
         names = ["total_max_up_times"]
         for uniform_grid in [True, False]:
@@ -251,6 +292,25 @@ class CompareWithEnumerationTest(unittest.TestCase):
             self.compare(names, uniform_grid=uniform_grid)
 
 
+class MaxUpTimeTest(unittest.TestCase):
+    def solve(self, b_bin_pre):
+        b_rel = np.array([[1, 1, 0, 1, 1, 0], [0, 0, 1, 0, 0, 1]], dtype=float)
+
+        binapprox = BinApprox(np.arange(7.0), b_rel.copy())
+        binapprox.set_max_up_times([2.0, 1.0])
+        binapprox.set_b_bin_pre(b_bin_pre)
+        CombinaBnB(binapprox).solve(verbosity=0)
+
+        np.testing.assert_array_equal(binapprox.b_bin, b_rel)
+        self.assertAlmostEqual(binapprox.eta, 0.0)
+
+    def test_max_up_time_starts_again_with_each_activation(self):
+        self.solve([0, 0])
+
+    def test_active_time_before_horizon_does_not_count(self):
+        self.solve([1, 0])
+
+
 class LastSwitchWithOtherConstraintsTest(unittest.TestCase):
     def setUp(self):
         self.binapprox = BinApprox(np.arange(7.0), np.full((2, 6), 0.5))
@@ -262,6 +322,13 @@ class LastSwitchWithOtherConstraintsTest(unittest.TestCase):
         CombinaBnB(self.binapprox).solve(verbosity=0)
 
         np.testing.assert_array_equal(self.binapprox.b_bin[0], np.ones(6))
+
+    def test_max_up_time_after_last_switch(self):
+        self.binapprox.set_max_up_times([6.0, 2.0])
+        self.binapprox.set_valid_controls_for_interval((0.0, 1.0), [1, 0])
+        CombinaBnB(self.binapprox).solve(verbosity=0)
+
+        np.testing.assert_array_equal(self.binapprox.b_bin[0], [1, 1, 1, 1, 0, 0])
 
     def test_total_max_up_time_after_last_switch(self):
         self.binapprox.set_total_max_up_times([6.0, 2.0])
