@@ -422,6 +422,10 @@ class UserInterruptTest(unittest.TestCase):
 
         self.binapprox = BinApprox(np.arange(self.n_t + 1.0), b_rel)
 
+        # SIGINT is ignored if the tests run in the background of a shell script
+        handler = signal.signal(signal.SIGINT, signal.default_int_handler)
+        self.addCleanup(signal.signal, signal.SIGINT, handler)
+
     def solve_and_interrupt(self, delay=0.3, max_cpu_time=5.0):
         combina = CombinaBnB(self.binapprox)
         timer = threading.Timer(delay, signal.raise_signal, [signal.SIGINT])
