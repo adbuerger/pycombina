@@ -263,7 +263,7 @@ class BinApproxBase(ABC):
 
     def set_b_bin(self, b_bin: Union[list, np.ndarray]) -> None:
 
-        b_bin = np.atleast_2d(np.asarray(b_bin, dtype = float))
+        b_bin = np.atleast_2d(np.array(b_bin, dtype = float))
 
         if not b_bin.shape[1] == self._t.size-1:
 
@@ -324,7 +324,7 @@ class BinApprox(BinApproxBase):
 
     def _set_time_points_t(self, t: Union[list, np.ndarray]) -> None:
 
-        t = np.squeeze(t)
+        t = np.squeeze(np.array(t))
 
         if not t.ndim == 1:
 
@@ -342,7 +342,12 @@ class BinApprox(BinApproxBase):
 
         self._binary_threshold = binary_threshold
 
-        b_rel = np.atleast_2d(b_rel)
+        # Copy the input, as small and large values are clamped below
+        b_rel = np.atleast_2d(np.array(b_rel))
+
+        if not np.issubdtype(b_rel.dtype, np.floating):
+
+            b_rel = b_rel.astype(float)
 
         if not b_rel.shape[1] == self._t.size-1:
 
@@ -443,7 +448,7 @@ class BinApprox(BinApproxBase):
 
         try:
 
-            n_max_switches = np.asarray(n_max_switches, dtype = int)
+            n_max_switches = np.array(n_max_switches, dtype = int)
 
             if not np.atleast_1d(np.squeeze(n_max_switches)).ndim == 1:
                 raise ValueError
@@ -653,7 +658,7 @@ class BinApprox(BinApproxBase):
         :param b_bin_pre: Binary control combination active at time point t-1. 
         '''
 
-        b_bin_pre = np.asarray(b_bin_pre)
+        b_bin_pre = np.array(b_bin_pre)
 
         if not np.sum(b_bin_pre) <= 1:
 

@@ -151,7 +151,7 @@ class CombinaTestSingleInput(object):
         
         for k, b_bin_k in enumerate(b_bin):
 
-            eta_check_k = abs(sum([Tg[j] * (self.b_rel[0][j] - b_bin[j]) for j in range(k)]))
+            eta_check_k = abs(sum([Tg[j] * (self.binapprox.b_rel[0][j] - b_bin[j]) for j in range(k)]))
 
             if eta_check_k > eta_check:
 
