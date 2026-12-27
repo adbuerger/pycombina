@@ -187,16 +187,14 @@ bool CombinaBnBSolver::control_activation_forbidden(
     std::vector<double> total_up_time_child_test(total_up_time_parent);
     unsigned int depth_child_test(depth_child);
 
-    if (sigma_child[b_active_child] >= n_max_switches[b_active_child]) {
+    // staying active and the first activation without a previously active control are no switches
+    bool const is_switch = (b_active_child != b_active_parent) && (b_active_parent < n_c);
+
+    if (is_switch && ((sigma_child[b_active_child] >= n_max_switches[b_active_child]) ||
+        (sigma_child[b_active_parent] >= n_max_switches[b_active_parent]))) {
 
         return true;
     }
-        
-    if ((b_active_parent < n_c) && (sigma_child[b_active_parent] >= n_max_switches[b_active_parent])) {
-
-        return true;
-    }
-        
 
     if (min_down_time_parent[b_active_child] > 0.0) {
 
@@ -219,7 +217,7 @@ bool CombinaBnBSolver::control_activation_forbidden(
     }
 
     // a control that uses its last switch stays active until the end of the horizon
-    bool const is_last_switch = (b_active_child != b_active_parent) && (b_active_parent < n_c) &&
+    bool const is_last_switch = is_switch &&
         (sigma_child[b_active_child] + 1 == n_max_switches[b_active_child]);
 
     do {
@@ -256,6 +254,12 @@ void CombinaBnBSolver::compute_child_node_properties(
 
     double min_up_time_fulfilled(0.0);
 
+    // with its last switch, eta of a control is computed until the end of the horizon,
+    // which never happens for controls that are not allowed to switch at all
+    auto const eta_is_final = [&](unsigned int const i) {
+        return (n_max_switches[i] > 0) && (sigma_child[i] >= n_max_switches[i]);
+    };
+
     if (b_active_child == b_active_parent) {
         min_up_time_fulfilled = min_up_time[b_active_child];
     }
@@ -274,7 +278,7 @@ void CombinaBnBSolver::compute_child_node_properties(
 
         for(unsigned int i = 0; i < n_c; i++){
 
-            if(sigma_child[i] < n_max_switches[i]) {
+            if(!eta_is_final(i)) {
             
                 eta_child[i] += dt[*depth_child] * 
                     (b_rel[i][*depth_child] - double(b_active_child == i));
@@ -310,7 +314,7 @@ void CombinaBnBSolver::compute_child_node_properties(
 
             for (unsigned int i = 0; i < n_c; i++) {
 
-                if (sigma_child[i] < n_max_switches[i]) {
+                if (!eta_is_final(i)) {
 
                     eta_child[i] += sum_eta[0][i][*depth_child];
                 }

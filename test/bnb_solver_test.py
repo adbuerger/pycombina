@@ -138,7 +138,7 @@ class CompareWithEnumerationTest(unittest.TestCase):
             b_rel /= b_rel.sum(axis=0)
 
             constraints = {
-                "n_max_switches": rng.integers(1, 5, n_c),
+                "n_max_switches": rng.integers(0, 5, n_c),
                 "min_up_times": rng.integers(1, 4, n_c).astype(float),
                 "min_down_times": rng.integers(1, 4, n_c).astype(float),
                 "max_up_times": rng.integers(2, 5, n_c).astype(float),
@@ -309,6 +309,37 @@ class MaxUpTimeTest(unittest.TestCase):
 
     def test_active_time_before_horizon_does_not_count(self):
         self.solve([1, 0])
+
+
+class NoSwitchesAllowedTest(unittest.TestCase):
+    def solve(self, b_rel, n_max_switches, b_bin_pre):
+        b_rel = np.repeat(np.array(b_rel)[:, np.newaxis], 4, axis=1)
+
+        binapprox = BinApprox(np.arange(5.0), b_rel)
+        binapprox.set_n_max_switches(n_max_switches)
+        binapprox.set_b_bin_pre(b_bin_pre)
+        CombinaBnB(binapprox).solve(verbosity=0)
+
+        return binapprox
+
+    def test_one_control_active_over_whole_horizon(self):
+        binapprox = self.solve([0.6, 0.4], [0, 0], [0, 0])
+
+        np.testing.assert_array_equal(binapprox.b_bin, [[1] * 4, [0] * 4])
+        self.assertAlmostEqual(binapprox.eta, 1.6)
+
+    def test_previously_active_control_stays_active(self):
+        binapprox = self.solve([0.4, 0.6], [0, 4], [1, 0])
+
+        np.testing.assert_array_equal(binapprox.b_bin, [[1] * 4, [0] * 4])
+        self.assertAlmostEqual(binapprox.eta, 2.4)
+
+    def test_deviation_of_inactive_control(self):
+        # Control 0 is never active, so that its deviation is 4 * 0.3
+        binapprox = self.solve([0.3, 0.4, 0.3], [0, 2, 2], [0, 1, 0])
+
+        np.testing.assert_array_equal(binapprox.b_bin[0], np.zeros(4))
+        self.assertAlmostEqual(binapprox.eta, 1.2)
 
 
 class LastSwitchWithOtherConstraintsTest(unittest.TestCase):
