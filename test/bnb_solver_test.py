@@ -369,6 +369,47 @@ class NoSolutionTest(unittest.TestCase):
         self.assertAlmostEqual(binapprox.eta, 3.0)
 
 
+class SolverOptionsTest(unittest.TestCase):
+    def setUp(self):
+        self.binapprox = BinApprox(np.arange(7.0), np.full((2, 6), 0.5))
+
+    def test_unknown_option(self):
+        with self.assertRaisesRegex(TypeError, "max_itr"):
+            CombinaBnB(self.binapprox).solve(verbosity=0, max_itr=10)
+
+    def test_strategies(self):
+        for strategy in ["bfs", "btd", "dfs", "dbt"]:
+            CombinaBnB(self.binapprox).solve(verbosity=0, strategy=strategy)
+
+            with self.subTest(strategy=strategy):
+                self.assertAlmostEqual(self.binapprox.eta, 0.5)
+
+    def test_unknown_strategy(self):
+        with self.assertRaisesRegex(ValueError, "xyz"):
+            CombinaBnB(self.binapprox).solve(verbosity=0, strategy="xyz")
+
+    def test_max_iter_in_scientific_notation(self):
+        CombinaBnB(self.binapprox).solve(verbosity=0, max_iter=1e6)
+
+        self.assertAlmostEqual(self.binapprox.eta, 0.5)
+
+    def test_unsupported_norm(self):
+        combina = CombinaBnB(self.binapprox)
+
+        for cia_norm in ["column_sum_norm", "row_sum_norm"]:
+            self.binapprox.set_cia_norm(cia_norm)
+
+            with self.subTest(cia_norm=cia_norm):
+                with self.assertRaisesRegex(NotImplementedError, cia_norm):
+                    CombinaBnB(self.binapprox)
+
+                with self.assertRaisesRegex(NotImplementedError, cia_norm):
+                    combina.solve(verbosity=0)
+
+        self.binapprox.set_cia_norm("max_norm")
+        combina.solve(verbosity=0)
+
+
 class SolveAgainTest(unittest.TestCase):
     def setUp(self):
         b_rel = np.random.default_rng(0).random((3, 12))

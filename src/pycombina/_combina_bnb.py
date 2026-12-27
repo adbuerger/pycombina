@@ -19,6 +19,8 @@
 # along with pycombina. If not, see <http://www.gnu.org/licenses/>.
 
 import signal
+from typing import Union
+
 import numpy as np
 
 from ._binary_approximation import BinApprox, BinApproxPreprocessed
@@ -40,16 +42,11 @@ class CombinaBnB():
     Solve a binary approximation problem by combinatorial integral approximation
     using branch-and-bound.
 
-    The following options of :class:`pycombina.BinApprox` are supported:
-
-    - Maximum number of switches
-    - Minimum up-times
-    - Minimum down-times
-    - ...
-
-    All other options are ignore without further notice.
+    All options of :class:`pycombina.BinApprox` are supported, except for norms
+    other than **max_norm**.
 
     :param BinApprox: Binary approximation problem
+    :raises NotImplementedError: If another norm than **max_norm** is set.
 
     '''
 
@@ -131,6 +128,11 @@ class CombinaBnB():
 
     def _setup_bnb(self, binapprox: BinApprox) -> None:
 
+        if binapprox.cia_norm != "max_norm":
+
+            raise NotImplementedError("CombinaBnB does not support the norm '" + \
+                binapprox.cia_norm + "', use 'max_norm' or CombinaMILP instead.")
+
         self._apply_preprocessing(binapprox)
         self._initialize_bnb()
 
@@ -170,7 +172,10 @@ class CombinaBnB():
         self._binapprox.set_eta(self._binapprox_p.eta)
 
 
-    def solve(self, use_warm_start: bool = False , **kwargs):
+    def solve(self, use_warm_start: bool = False, *, strategy: str = "dfs", \
+        vbc_file: Union[str, None] = None, vbc_timing: bool = True, \
+        vbc_time_dilation: float = 1.0, max_iter: int = 5000000, \
+        max_cpu_time: float = 3e2, verbosity: int = 2) -> None:
 
         '''
         Solve the combinatorial integral approximation problem. Every call
@@ -210,9 +215,10 @@ class CombinaBnB():
 
         :param verbosity: Determine how much solver information is written to
                           the console, possible values are 0 (no output),
-                          1 (show results only), 2 (show iterations). 
-                        *Default:* True.
+                          1 (show results only), 2 (show iterations).
+                          *Default:* 2.
 
+        :raises ValueError: If the search strategy is unknown.
         :raises RuntimeError: If no solution was found, either because the
                               problem is infeasible or because a solver limit
                               was reached before. The reason is available from
@@ -222,9 +228,17 @@ class CombinaBnB():
 
         self._setup_warm_start(use_warm_start = use_warm_start)
 
+        if strategy not in self.get_search_strategies():
+
+            raise ValueError("Unknown search strategy '" + str(strategy) + \
+                "', possible values are " + ", ".join(self.get_search_strategies()) + ".")
+
         # The solver cannot be restarted, so that every call needs a new one
         self._setup_bnb(self._binapprox)
 
-        self._run_solver(use_warm_start = use_warm_start, **kwargs)
+        self._run_solver(use_warm_start = use_warm_start, strategy = strategy, \
+            vbc_file = vbc_file, vbc_timing = vbc_timing, \
+            vbc_time_dilation = vbc_time_dilation, max_iter = int(max_iter), \
+            max_cpu_time = max_cpu_time, verbosity = verbosity)
         self._set_solution()
 
