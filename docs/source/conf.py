@@ -27,7 +27,7 @@ from unittest.mock import MagicMock
 
 def return_gurobipy_version(*args):
 
-    return (8, 0, 0)
+    return (10, 0, 0)
 
 
 gurobipy_mock = MagicMock()

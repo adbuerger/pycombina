@@ -23,7 +23,7 @@ dependencies = [
 "Documentation" = "https://pycombina.readthedocs.org"
 
 [project.optional-dependencies]
-milp = ["gurobipy>=8.0.0"]
+milp = ["gurobipy>=10.0.0"]
 dev = ["pytest"]
 
 [build-system]

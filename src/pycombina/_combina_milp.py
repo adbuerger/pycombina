@@ -39,11 +39,23 @@ class CombinaMILP():
 
     _solver_status = {
 
-        1: "Initialized",
-        2: "Optimal solution found",
-        7: "Maximum number of iterations exceeded",
-        9: "Maximum CPU time exceeded",
-        11: "User interrupt"
+        gp.GRB.LOADED: "Initialized",
+        gp.GRB.OPTIMAL: "Optimal solution found",
+        gp.GRB.INFEASIBLE: "Infeasible",
+        gp.GRB.INF_OR_UNBD: "Infeasible",  # unbounded is not possible as eta >= 0
+        gp.GRB.UNBOUNDED: "Unbounded",
+        gp.GRB.CUTOFF: "Objective cutoff reached",
+        gp.GRB.ITERATION_LIMIT: "Maximum number of iterations exceeded",
+        gp.GRB.NODE_LIMIT: "Maximum number of nodes exceeded",
+        gp.GRB.TIME_LIMIT: "Maximum CPU time exceeded",
+        gp.GRB.SOLUTION_LIMIT: "Maximum number of solutions found",
+        gp.GRB.INTERRUPTED: "User interrupt",
+        gp.GRB.NUMERIC: "Numerical difficulties",
+        gp.GRB.SUBOPTIMAL: "Suboptimal solution found",
+        gp.GRB.INPROGRESS: "In progress",
+        gp.GRB.USER_OBJ_LIMIT: "Objective limit reached",
+        gp.GRB.WORK_LIMIT: "Maximum work exceeded",
+        gp.GRB.MEM_LIMIT: "Maximum memory exceeded"
     }
 
 
@@ -352,8 +364,6 @@ class CombinaMILP():
 
         self._apply_preprocessing(binapprox)
         self._initialize_milp()
-        self._setup_milp(binapprox)
-
 
 
     def _setup_warm_start(self, use_warm_start: bool) -> None:
@@ -383,6 +393,10 @@ class CombinaMILP():
 
         self._model.optimize()
 
+        if self._model.SolCount == 0:
+
+            raise RuntimeError("No solution found, solver status: " + self.status)
+
 
     def _retrieve_solutions(self):
 
@@ -404,7 +418,9 @@ class CombinaMILP():
     def solve(self, use_warm_start: bool = False , gurobi_opts: dict = {}):
 
         '''
-        Solve the combinatorial integral approximation problem.
+        Solve the combinatorial integral approximation problem. Every call
+        starts from the beginning, with the current settings of the binary
+        approximation problem and the options given in this call.
 
         :param use_warm_start: If a binary solution is already contained in the
                                given binary approximation problem, use it to
@@ -415,9 +431,21 @@ class CombinaMILP():
               the gap, Gurobi stops. Default: 0.0001
             - **TimeLimit**: Limits the total time expended (in seconds). Default: Infinity
 
+        :raises RuntimeError: If no solution was found, either because the
+                              problem is infeasible or because the solver
+                              reached a limit or was interrupted before. The
+                              reason is available from **status**. The binary
+                              approximation problem is not modified in this
+                              case.
         '''
 
         self._setup_warm_start(use_warm_start = use_warm_start)
+
+        # Every call needs a new model to consider changed settings of the problem
+        self._apply_preprocessing(self._binapprox)
+        self._initialize_milp()
+        self._setup_milp(self._binapprox)
+
         self._run_solver(gurobi_opts = gurobi_opts)
         self._retrieve_solutions()
         self._set_solution()

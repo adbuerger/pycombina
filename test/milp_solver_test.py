@@ -145,3 +145,56 @@ class MaxUpTimesTest(unittest.TestCase):
 
         self.assertEqual(binapprox.b_bin[0].sum(), 3)
         self.assertAlmostEqual(binapprox.eta, 1.0)
+
+
+@unittest.skipIf(CombinaMILP is None, "CombinaMILP not available")
+class SolveTest(unittest.TestCase):
+    def setUp(self):
+        self.binapprox = BinApprox(np.arange(7.0), np.full((2, 6), 0.5))
+        self.combina = CombinaMILP(self.binapprox)
+
+    def solve(self, **gurobi_opts):
+        self.combina.solve(gurobi_opts={"OutputFlag": 0, **gurobi_opts})
+
+    def assert_no_solution(self, status, **gurobi_opts):
+        with self.assertRaisesRegex(RuntimeError, status):
+            self.solve(**gurobi_opts)
+
+        self.assertEqual(self.combina.status, status)
+        self.assertFalse(hasattr(self.binapprox, "b_bin"))
+        self.assertFalse(hasattr(self.binapprox, "eta"))
+
+    def test_status(self):
+        self.assertEqual(self.combina.status, "Initialized")
+        self.solve()
+        self.assertEqual(self.combina.status, "Optimal solution found")
+
+    def test_all_gurobi_statuses_are_known(self):
+        from gurobipy import GRB
+
+        # Only possible for nonlinear problems
+        not_possible = {"LOCALLY_OPTIMAL", "LOCALLY_INFEASIBLE"}
+
+        for name in set(filter(str.isupper, dir(GRB.Status))) - not_possible:
+            with self.subTest(name=name):
+                self.assertIn(getattr(GRB.Status, name), CombinaMILP._solver_status)
+
+    def test_infeasible(self):
+        self.binapprox.set_valid_controls_for_interval((2.0, 3.0), [0, 0])
+        self.assert_no_solution("Infeasible")
+
+    def test_time_limit_reached_before_first_solution(self):
+        self.assert_no_solution("Maximum CPU time exceeded", TimeLimit=0)
+
+    def test_options_of_previous_call_are_not_kept(self):
+        self.assert_no_solution("Maximum CPU time exceeded", TimeLimit=0)
+        self.solve()
+
+        self.assertAlmostEqual(self.binapprox.eta, 0.5)
+
+    def test_constraints_changed_after_first_call(self):
+        self.solve()
+        self.binapprox.set_n_max_switches([0, 0])
+        self.solve()
+
+        self.assertAlmostEqual(self.binapprox.eta, 3.0)
