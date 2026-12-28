@@ -46,7 +46,7 @@ class BinApproxBase(ABC):
     @property
     def reduce_problem_size_before_solve(self) -> bool:
 
-        '''Get flag whether problem size is reduced prior to solving by merging certain time intervals.'''
+        '''Get flag for problem size reduction, which has no effect anymore.'''
 
         return self._reduce_problem_size_before_solve
 
@@ -314,8 +314,8 @@ class BinApprox(BinApproxBase):
                              it is considered 0, and if it is bigger than
                              1-binary_threshold it is considered 1.
 
-    :param reduce_problem_size_before_solve: Setting this flag has no effect in
-                                             the current version of pycombina.
+    :param reduce_problem_size_before_solve: This flag has no effect anymore. A
+                                             warning is given if it is set.
 
     :raises: ValueError, AttributeError, RuntimeError
 
@@ -395,6 +395,12 @@ class BinApprox(BinApproxBase):
 
 
     def _set_problem_size_reduction(self, reduce_problem_size_before_solve: bool) -> None:
+
+        if reduce_problem_size_before_solve:
+
+            # Refer to the line in which the user creates the problem
+            warnings.warn("The option reduce_problem_size_before_solve " + \
+                "has no effect anymore.", stacklevel = 3)
 
         self._reduce_problem_size_before_solve = reduce_problem_size_before_solve
 

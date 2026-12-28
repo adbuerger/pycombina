@@ -166,6 +166,25 @@ class InputArraysTest(unittest.TestCase):
         BinApprox(self.t, self.b_rel)
 
 
+class ProblemSizeReductionTest(unittest.TestCase):
+    def create_problem(self, **options):
+        return BinApprox([0.0, 1.0, 2.0], [[0.5, 0.5], [0.5, 0.5]], **options)
+
+    def test_warning_if_enabled(self):
+        with self.assertWarnsRegex(UserWarning, "has no effect anymore") as context:
+            self.create_problem(reduce_problem_size_before_solve=True)
+
+        # The warning refers to the line in which the problem is created
+        self.assertEqual(context.filename, __file__)
+
+    def test_no_warning_if_disabled(self):
+        for options in [{}, {"reduce_problem_size_before_solve": False}]:
+            with self.subTest(options=options):
+                with warnings.catch_warnings():
+                    warnings.simplefilter("error")
+                    self.create_problem(**options)
+
+
 if __name__ == '__main__':
 
     unittest.main()
