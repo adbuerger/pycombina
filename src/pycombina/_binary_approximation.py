@@ -18,7 +18,6 @@
 # You should have received a copy of the GNU Lesser General Public License
 # along with pycombina. If not, see <http://www.gnu.org/licenses/>.
 
-import os
 import warnings
 import numpy as np
 from typing import Union
@@ -136,7 +135,7 @@ class BinApproxBase(ABC):
         try:
             return self._b_bin
 
-        except:
+        except AttributeError:
            raise AttributeError("b_bin not yet available.")
 
 

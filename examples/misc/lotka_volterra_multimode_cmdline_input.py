@@ -21,7 +21,6 @@
 import argparse as ap
 import sys
 
-import numpy as np
 import pylab as pl
 
 import pycombina
@@ -125,7 +124,7 @@ elif args.solver == 'sur':
     combina.solve()
 else:
     print('unknown solver ' + args.solver, file=sys.stderr)
-    exit(1)
+    sys.exit(1)
 
 b_bin_orig = pl.asarray(binapprox.b_bin)
 

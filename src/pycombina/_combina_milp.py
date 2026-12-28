@@ -96,7 +96,7 @@ class CombinaMILP():
                 for j in range(self._binapprox_p.n_t):
 
                     self._eta_sym_indiv[(i,j)] = self._model.addVar( \
-                        vtype = "C", name = "eta_sym_indiv".format((i,j)))
+                        vtype = "C", name = "eta_sym_indiv_{0}".format((i,j)))
                  
         self._b_bin_sym = {}
         self._s = {}
