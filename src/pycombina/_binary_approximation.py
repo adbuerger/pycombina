@@ -638,8 +638,23 @@ class BinApprox(BinApproxBase):
         the control active at the time before the first time point of the time grid.
         This influences the number of switches needed to activate and deactivate
         binary controls at the first time point, which otherwise does not
-        influence the switch count.
-        
+        influence the switch count. Transitions into the first time interval
+        must be valid as well, cf. :meth:`set_valid_control_transitions`.
+
+        It is not known how long the controls have been active or inactive
+        before the first time point. Therefore, the following applies:
+
+        - The minimum up-time of the active control is considered fulfilled, so
+          that it can be deactivated immediately. If it is deactivated at the
+          first time point, its minimum down-time starts there.
+        - The minimum down-times of all other controls are considered fulfilled,
+          so that they can be activated immediately.
+        - For maximum up-times and total maximum up-times, only the time from
+          the first time point on is considered.
+
+        Use :meth:`set_valid_controls_for_interval` to consider remaining
+        minimum up- or down-times from before the first time point.
+
         Usage::
 
             >>> from pycombina import BinApprox
@@ -654,6 +669,10 @@ class BinApprox(BinApproxBase):
 
             >>> print(binapprox.b_bin_pre)
             [1, 0, 0]
+
+            >>> # Control 0 must stay active until time point 1.5 to fulfill
+            >>> # its minimum up-time
+            >>> binapprox.set_valid_controls_for_interval((0.0, 1.5), [1, 0, 0])
 
         :param b_bin_pre: Binary control combination active at time point t-1. 
         '''

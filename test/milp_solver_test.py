@@ -52,3 +52,56 @@ class ValidControlTransitionsTest(unittest.TestCase):
 
         self.assertFalse(np.any((schedule[:-1] == 0) & (schedule[1:] == 1)))
         self.assertAlmostEqual(binapprox.eta, 1.0)
+
+
+@unittest.skipIf(CombinaMILP is None, "CombinaMILP not available")
+class PreviouslyActiveControlTest(unittest.TestCase):
+    def solve(self, b_rel_0, b_bin_pre, **constraints):
+        b_rel_0 = np.array(b_rel_0)
+
+        binapprox = BinApprox(
+            np.arange(b_rel_0.size + 1.0), np.array([b_rel_0, 1.0 - b_rel_0])
+        )
+        binapprox.set_b_bin_pre(b_bin_pre)
+
+        for name, value in constraints.items():
+            getattr(binapprox, "set_" + name)(value)
+
+        CombinaMILP(binapprox).solve(gurobi_opts={"OutputFlag": 0})
+
+        return binapprox
+
+    def test_min_up_time_is_already_fulfilled(self):
+        binapprox = self.solve([1, 0, 0, 0, 0], [1, 0], min_up_times=[3, 0])
+
+        np.testing.assert_array_equal(binapprox.b_bin[0], [1, 0, 0, 0, 0])
+
+    def test_min_up_time_of_newly_activated_control(self):
+        for b_bin_pre in [[0, 1], [0, 0]]:
+            binapprox = self.solve([1, 0, 0, 0, 0], b_bin_pre, min_up_times=[3, 0])
+
+            with self.subTest(b_bin_pre=b_bin_pre):
+                self.assertAlmostEqual(binapprox.eta, 1.0)
+
+    def test_min_down_time_starts_at_first_time_point(self):
+        binapprox = self.solve([0, 1, 1, 1], [1, 0], min_down_times=[2, 0])
+
+        self.assertAlmostEqual(binapprox.eta, 1.0)
+
+    def test_min_down_time_of_previously_inactive_control(self):
+        for b_bin_pre in [[0, 1], [0, 0]]:
+            binapprox = self.solve([0, 1, 1, 1], b_bin_pre, min_down_times=[2, 0])
+
+            with self.subTest(b_bin_pre=b_bin_pre):
+                self.assertAlmostEqual(binapprox.eta, 0.0)
+
+    def test_transition_into_first_interval(self):
+        binapprox = BinApprox(np.arange(4.0), np.array([[0.1] * 3, [0.9] * 3]))
+        binapprox.set_valid_control_transitions(0, [1, 0])
+
+        for b_bin_pre, b_bin_0 in [([1, 0], [1, 1, 1]), ([0, 1], [0, 0, 0])]:
+            binapprox.set_b_bin_pre(b_bin_pre)
+            CombinaMILP(binapprox).solve(gurobi_opts={"OutputFlag": 0})
+
+            with self.subTest(b_bin_pre=b_bin_pre):
+                np.testing.assert_array_equal(binapprox.b_bin[0], b_bin_0)

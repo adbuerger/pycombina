@@ -260,9 +260,15 @@ class CombinaMILP():
 
             for k in range(1,self._binapprox_p.n_t):
 
-                if dt_sums[0][k-1] < self._binapprox_p.min_up_times[i]:  
+                # A control active before the horizon has already fulfilled its minimum up time
+                if not self._binapprox_p.b_bin_pre[i] and dt_sums[0][k-1] < self._binapprox_p.min_up_times[i]:
                     self._model.addLConstr(gp.LinExpr([1.0, -1.0], [self._b_bin_sym[(i,k)], \
                         self._b_bin_sym[(i,0)]]), gp.GRB.GREATER_EQUAL, 0.0)
+
+                # If it is deactivated at the first time point, its minimum down time starts there
+                if self._binapprox_p.b_bin_pre[i] and dt_sums[0][k-1] < self._binapprox_p.min_down_times[i]:
+                    self._model.addLConstr(gp.LinExpr([1.0, -1.0], [self._b_bin_sym[(i,k)], \
+                        self._b_bin_sym[(i,0)]]), gp.GRB.LESS_EQUAL, 0.0)
 
             for j in range(1,self._binapprox_p.n_t):
 
@@ -284,6 +290,12 @@ class CombinaMILP():
         print("  - Valid control transitions constraints ... ", end = "", flush = True)
 
         for i in range(self._binapprox_p.n_c):
+
+            for l in range(self._binapprox_p.n_c):
+
+                if self._binapprox_p.b_bin_pre[l] and self._binapprox_p.b_adjacencies[i][l] == 0:
+
+                    self._model.addConstr(self._b_bin_sym[(i,0)] == 0)
 
             for j in range(1,self._binapprox_p.n_t):
 
