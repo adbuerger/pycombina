@@ -43,12 +43,38 @@ class MILPSolver:
 
 @unittest.skipIf(CombinaMILP is None, "CombinaMILP not available")
 class CompareWithEnumerationTest(MILPSolver, CompareWithEnumeration, unittest.TestCase):
-    pass
+    def compare_norm(self, cia_norm):
+        for names in [[], ["n_max_switches", "min_up_times", "b_valid"]]:
+            for uniform_grid in [True, False]:
+                self.compare(names, uniform_grid=uniform_grid, cia_norm=cia_norm)
+
+    def test_column_sum_norm(self):
+        self.compare_norm("column_sum_norm")
+
+    def test_row_sum_norm(self):
+        self.compare_norm("row_sum_norm")
 
 
 @unittest.skipIf(CombinaMILP is None, "CombinaMILP not available")
 class SmallProblemsTest(MILPSolver, SmallProblems, unittest.TestCase):
-    pass
+    def test_eta_for_all_norms(self):
+        b_rel = np.repeat([[0.2], [0.3], [0.5]], 4, axis=1)
+        binapprox = BinApprox(np.arange(5.0), b_rel)
+
+        # Control 2 is always active, so that the deviations increase by b_rel or
+        # by 1 - b_rel in every interval, up to 0.8, 1.2 and 2.0
+        binapprox.set_n_max_switches([0, 0, 0])
+        binapprox.set_b_bin_pre([0, 0, 1])
+
+        for cia_norm, eta in [
+            ("max_norm", 2.0),
+            ("column_sum_norm", 0.8 + 1.2 + 2.0),
+            ("row_sum_norm", 0.5 + 1.0 + 1.5 + 2.0),
+        ]:
+            binapprox.set_cia_norm(cia_norm)
+
+            with self.subTest(cia_norm=cia_norm):
+                self.assert_eta(binapprox, eta)
 
 
 @unittest.skipIf(CombinaMILP is None, "CombinaMILP not available")

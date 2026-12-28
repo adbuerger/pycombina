@@ -23,8 +23,17 @@ import numpy as np
 from pycombina import BinApprox
 
 
-def approximation_error(dt, b_rel, b_bin):
-    return np.abs(np.cumsum((b_rel - b_bin) * dt, axis=-1)).max(axis=(-2, -1))
+def approximation_error(dt, b_rel, b_bin, cia_norm="max_norm"):
+    # Last two dimensions of deviations: control, time point
+    deviations = np.abs(np.cumsum((b_rel - b_bin) * dt, axis=-1))
+
+    if cia_norm == "column_sum_norm":
+        return deviations.sum(axis=-2).max(axis=-1)
+
+    if cia_norm == "row_sum_norm":
+        return deviations.sum(axis=-1).max(axis=-1)
+
+    return deviations.max(axis=(-2, -1))
 
 
 def active_periods(schedule):
@@ -104,13 +113,13 @@ def is_feasible(
     return True
 
 
-def best_error_by_enumeration(dt, b_rel, **constraints):
+def best_error_by_enumeration(dt, b_rel, cia_norm, **constraints):
     n_c, n_t = b_rel.shape
 
     # Dimensions of b_bin: schedule, control, time interval
     schedules = np.array(list(itertools.product(range(n_c), repeat=n_t)))
     b_bin = np.eye(n_c)[schedules].transpose(0, 2, 1)
-    errors = approximation_error(dt, b_rel, b_bin)
+    errors = approximation_error(dt, b_rel, b_bin, cia_norm)
 
     for k in np.argsort(errors):
         if is_feasible(schedules[k], dt, **constraints):
@@ -127,7 +136,7 @@ class CompareWithEnumeration:
     n_problems = 300
     n_t = 6
 
-    def compare(self, constraint_names, uniform_grid):
+    def compare(self, constraint_names, uniform_grid, cia_norm="max_norm"):
         rng = np.random.default_rng(0)
 
         for k in range(self.n_problems):
@@ -162,6 +171,7 @@ class CompareWithEnumeration:
             binapprox = BinApprox(
                 np.append(0.0, np.cumsum(dt)), b_rel.copy(), binary_threshold=0.0
             )
+            binapprox.set_cia_norm(cia_norm)
 
             for name, value in constraints.items():
                 if name == "b_valid":
@@ -173,7 +183,7 @@ class CompareWithEnumeration:
                 else:
                     getattr(binapprox, "set_" + name)(value)
 
-            best_error = best_error_by_enumeration(dt, b_rel, **constraints)
+            best_error = best_error_by_enumeration(dt, b_rel, cia_norm, **constraints)
 
             combina = self.create_solver(binapprox)
 
@@ -195,7 +205,7 @@ class CompareWithEnumeration:
                 self.assertTrue(is_feasible(schedule, dt, **constraints), schedule)
                 self.assertAlmostEqual(
                     binapprox.eta,
-                    approximation_error(dt, b_rel, binapprox.b_bin),
+                    approximation_error(dt, b_rel, binapprox.b_bin, cia_norm),
                     places=self.places,
                 )
                 self.assertAlmostEqual(binapprox.eta, best_error, places=self.places)
