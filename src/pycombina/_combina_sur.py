@@ -20,17 +20,24 @@
 
 import numpy as np
 import time
+import warnings
 
 from ._binary_approximation import BinApprox, BinApproxPreprocessed
 
 class CombinaSUR():
 
     '''
-    Solve a binary approximation problem by combinatorial integral approximation
-    using Sum-Up-Rounding, i.e., an approximation of the global solution.
+    Compute a binary solution of a binary approximation problem using
+    Sum-Up-Rounding. This heuristic is very fast, but the solution is in general
+    not optimal. For an optimal solution, use :class:`pycombina.CombinaBnB` or
+    :class:`pycombina.CombinaMILP`.
 
-    CombinaSUR does not support further options of :class:`pycombina.BinApprox`.
-    These are ignored without further notice.
+    Sum-Up-Rounding activates the control with the largest accumulated deviation
+    from the relaxed solution in each time interval. It ignores all constraints
+    set in :class:`pycombina.BinApprox`, so that the solution might violate them.
+    A warning names the ignored constraints. The norm set in
+    :class:`pycombina.BinApprox` only affects the value of **eta**, not the
+    binary solution.
 
     :param BinApprox: Binary approximation problem
 
@@ -39,7 +46,7 @@ class CombinaSUR():
     _solver_status = {
 
         1: "Initialized",
-        2: "Optimal solution found",
+        2: "Solution found",
     }
 
 
@@ -76,13 +83,42 @@ class CombinaSUR():
         self._setup_sur(binapprox)
 
  
-    def solve(self, *args, **kwargs):
+    def _warn_about_ignored_constraints(self) -> None:
+
+        binapprox = self._binapprox
+        horizon = binapprox.t[-1] - binapprox.t[0]
+
+        is_restricted = {
+
+            "n_max_switches": np.any(binapprox.n_max_switches < binapprox.n_t),
+            "min_up_times": np.any(binapprox.min_up_times > 0),
+            "min_down_times": np.any(binapprox.min_down_times > 0),
+            "max_up_times": np.any(binapprox.max_up_times < horizon),
+            "total_max_up_times": np.any(binapprox.total_max_up_times < horizon),
+            "valid_controls_for_interval": np.any(binapprox.b_valid == 0),
+            "valid_control_transitions": np.any(binapprox.b_adjacencies == 0)
+        }
+
+        ignored_constraints = [name for name in is_restricted if is_restricted[name]]
+
+        if ignored_constraints:
+
+            # Refer to the line in which the user calls solve()
+            warnings.warn("CombinaSUR ignores the following constraints: " + \
+                ", ".join(ignored_constraints), stacklevel = 3)
+
+
+    def solve(self) -> None:
 
         '''
-        Solve the combinatorial integral approximation problem.
-
+        Compute a binary solution using Sum-Up-Rounding. A warning is given if
+        constraints are set in the binary approximation problem, as these are
+        ignored.
         '''
 
+        self._warn_about_ignored_constraints()
+
+        self._setup_sur(self._binapprox)
         self._run_sur()
         self._set_solution()
         self._set_sur_status(sur_status = 2)
@@ -96,7 +132,7 @@ class CombinaSUR():
 
         b_bin = np.zeros((self._binapprox_p.n_c, self._binapprox_p.n_t))
         eta_i = np.zeros(self._binapprox_p.n_c)
-        eta = 0.0
+        deviations = np.zeros((self._binapprox_p.n_c, self._binapprox_p.n_t))
 
         for i in range(self._binapprox_p.n_t):
 
@@ -113,8 +149,20 @@ class CombinaSUR():
             b_bin[b_active][i] = 1
 
             eta_i[b_active] =  eta_i[b_active] - 1 * self._binapprox_p.dt[i] 
-            eta = max(eta, np.abs(eta_i).max())
-        
+            deviations[:,i] = np.abs(eta_i)
+
+        if self._binapprox_p.cia_norm == "max_norm":
+
+            eta = deviations.max()
+
+        elif self._binapprox_p.cia_norm == "column_sum_norm":
+
+            eta = deviations.sum(axis = 0).max()
+
+        elif self._binapprox_p.cia_norm == "row_sum_norm":
+
+            eta = deviations.sum(axis = 1).max()
+
         self._binapprox_p._b_bin = b_bin
         self._binapprox_p._eta = eta
 

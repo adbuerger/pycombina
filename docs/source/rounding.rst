@@ -19,11 +19,11 @@
 Sum-up rounding
 ===============
 
-**pycombina** currently includes one classes for solution of binary approximation problems using sum-up rounding:
+**pycombina** currently includes one class for computing binary solutions of binary approximation problems using sum-up rounding:
 
 * :class:`pycombina.CombinaSUR`
 
-which in the following are described in more detail.
+which in the following is described in more detail.
 
 .. autoclass:: pycombina._combina_sur.CombinaSUR
     :members:
