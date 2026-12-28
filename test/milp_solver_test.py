@@ -105,3 +105,43 @@ class PreviouslyActiveControlTest(unittest.TestCase):
 
             with self.subTest(b_bin_pre=b_bin_pre):
                 np.testing.assert_array_equal(binapprox.b_bin[0], b_bin_0)
+
+
+@unittest.skipIf(CombinaMILP is None, "CombinaMILP not available")
+class MaxUpTimesTest(unittest.TestCase):
+    def solve(self, t, b_rel_0, **constraints):
+        b_rel_0 = np.array(b_rel_0)
+        binapprox = BinApprox(t, np.array([b_rel_0, 1.0 - b_rel_0]))
+
+        for name, value in constraints.items():
+            getattr(binapprox, "set_" + name)(value)
+
+        CombinaMILP(binapprox).solve(gurobi_opts={"OutputFlag": 0})
+
+        return binapprox
+
+    def test_max_up_time_starts_again_with_each_activation(self):
+        b_rel_0 = [1, 1, 0, 1, 1, 0]
+
+        for b_bin_pre in [[0, 0], [1, 0]]:
+            binapprox = self.solve(
+                np.arange(7.0), b_rel_0, max_up_times=[2, 1], b_bin_pre=b_bin_pre
+            )
+
+            with self.subTest(b_bin_pre=b_bin_pre):
+                np.testing.assert_array_equal(binapprox.b_bin[0], b_rel_0)
+
+    def test_max_up_time_on_non_uniform_grid(self):
+        t = [0.0, 1.0, 2.0, 5.0, 6.0]
+        binapprox = self.solve(t, [1, 1, 1, 1], max_up_times=[3, 6])
+
+        # The third interval already takes the maximum up time
+        np.testing.assert_array_equal(binapprox.b_bin[0], [1, 0, 1, 0])
+        self.assertAlmostEqual(binapprox.eta, 2.0)
+
+    def test_total_max_up_time(self):
+        t = np.arange(6.0)
+        binapprox = self.solve(t, [1, 1, 0, 1, 1], total_max_up_times=[3, 5])
+
+        self.assertEqual(binapprox.b_bin[0].sum(), 3)
+        self.assertAlmostEqual(binapprox.eta, 1.0)

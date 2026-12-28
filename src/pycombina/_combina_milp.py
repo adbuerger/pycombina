@@ -31,16 +31,7 @@ class CombinaMILP():
     Solve a binary approximation problem by combinatorial integral approximation
     using mixed-integer linear programming and Gurobi.
 
-    The following options of :class:`pycombina.BinApprox` are supported:
-    
-    - Maximum number of switches
-    - Minimum up-times
-    - Minimum down-times
-    - Valid control transitions (b_adjacencies)
-    - Valid controls per interval (b_valid)
-    - Active control at time point t_0-1 (b_bin_pre)
-
-    All other options are ignored without further notice.
+    All options of :class:`pycombina.BinApprox` are supported.
 
     :param BinApprox: Binary approximation problem
 
@@ -281,6 +272,21 @@ class CombinaMILP():
                     if dt_sums[j][k-1] < self._binapprox_p.min_down_times[i]:
                         self._model.addLConstr(gp.LinExpr([1.0, 1.0, -1.0], [self._b_bin_sym[(i,k)], \
                             self._b_bin_sym[(i,j-1)], self._b_bin_sym[(i,j)]]), gp.GRB.LESS_EQUAL, 1.0)
+
+            for j in range(self._binapprox_p.n_t):
+
+                for k in range(j,self._binapprox_p.n_t):
+
+                    # The control must be inactive at least once in intervals j to k, if k is
+                    # the first interval with which its maximum up time is exceeded
+                    if dt_sums[j][k] > self._binapprox_p.max_up_times[i] and \
+                        (k == j or dt_sums[j][k-1] <= self._binapprox_p.max_up_times[i]):
+                        self._model.addLConstr(gp.LinExpr([1.0] * (k-j+1), [self._b_bin_sym[(i,l)] \
+                            for l in range(j,k+1)]), gp.GRB.LESS_EQUAL, k-j)
+
+            if dt_sums[0][-1] > self._binapprox_p.total_max_up_times[i]:
+                self._model.addLConstr(gp.LinExpr(self._binapprox_p.dt, [self._b_bin_sym[(i,j)] \
+                    for j in range(self._binapprox_p.n_t)]), gp.GRB.LESS_EQUAL, self._binapprox_p.total_max_up_times[i])
 
         print("done")
 
