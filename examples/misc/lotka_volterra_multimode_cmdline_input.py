@@ -81,8 +81,7 @@ b_rel = data[:-1:dN, 3:]
 
 max_switches = args.max_switches
 
-binapprox = BinApprox(t = t, b_rel = b_rel, binary_threshold = 1e-3, \
-        off_state_included = True)
+binapprox = BinApprox(t = t, b_rel = b_rel, binary_threshold = 1e-3)
 binapprox.set_n_max_switches(n_max_switches = max_switches)
 
 #binapprox.set_valid_controls_for_interval((0, 2), [1,0,0])

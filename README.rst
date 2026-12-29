@@ -15,7 +15,7 @@
 .. You should have received a copy of the GNU Lesser General Public License
 .. along with pycombina. If not, see <http://www.gnu.org/licenses/>.
 
-.. image:: logo/logo.png
+.. image:: https://raw.githubusercontent.com/adbuerger/pycombina/main/logo/logo.png
 
 pycombina - Solving binary approximation problems in Python
 ===========================================================
