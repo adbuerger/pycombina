@@ -18,7 +18,6 @@
 # You should have received a copy of the GNU Lesser General Public License
 # along with pycombina. If not, see <http://www.gnu.org/licenses/>.
 
-import os
 from flask import Flask, request, jsonify
 
 import pycombina
@@ -167,7 +166,11 @@ def solve():
     binapprox = set_binapprox_options(binapprox, problem_definition)
 
     solver = setup_solver(problem_definition)(binapprox)
-    solver.solve()
+
+    try:
+        solver.solve()
+    except Exception as e:
+        raise InvalidUsage(str(e), status_code = 500)
 
     response = jsonify({ \
         'solver': type(solver).__name__, \
@@ -180,4 +183,4 @@ def solve():
 
 if __name__ == '__main__':
     
-    pycombina_service.run(host= '0.0.0.0', port=6789, debug=True)
+    pycombina_service.run(host='127.0.0.1', port=6789)

@@ -31,16 +31,7 @@ class CombinaMILP():
     Solve a binary approximation problem by combinatorial integral approximation
     using mixed-integer linear programming and Gurobi.
 
-    The following options of :class:`pycombina.BinApprox` are supported:
-    
-    - Maximum number of switches
-    - Minimum up-times
-    - Minimum down-times
-    - Valid control transitions (b_adjacencies)
-    - Valid controls per interval (b_valid)
-    - Active control at time point t_0-1 (b_bin_pre)
-
-    All other options are ignored without further notice.
+    All options of :class:`pycombina.BinApprox` are supported.
 
     :param BinApprox: Binary approximation problem
 
@@ -48,11 +39,23 @@ class CombinaMILP():
 
     _solver_status = {
 
-        1: "Initialized",
-        2: "Optimal solution found",
-        7: "Maximum number of iterations exceeded",
-        9: "Maximum CPU time exceeded",
-        11: "User interrupt"
+        gp.GRB.LOADED: "Initialized",
+        gp.GRB.OPTIMAL: "Optimal solution found",
+        gp.GRB.INFEASIBLE: "Infeasible",
+        gp.GRB.INF_OR_UNBD: "Infeasible",  # unbounded is not possible as eta >= 0
+        gp.GRB.UNBOUNDED: "Unbounded",
+        gp.GRB.CUTOFF: "Objective cutoff reached",
+        gp.GRB.ITERATION_LIMIT: "Maximum number of iterations exceeded",
+        gp.GRB.NODE_LIMIT: "Maximum number of nodes exceeded",
+        gp.GRB.TIME_LIMIT: "Maximum CPU time exceeded",
+        gp.GRB.SOLUTION_LIMIT: "Maximum number of solutions found",
+        gp.GRB.INTERRUPTED: "User interrupt",
+        gp.GRB.NUMERIC: "Numerical difficulties",
+        gp.GRB.SUBOPTIMAL: "Suboptimal solution found",
+        gp.GRB.INPROGRESS: "In progress",
+        gp.GRB.USER_OBJ_LIMIT: "Objective limit reached",
+        gp.GRB.WORK_LIMIT: "Maximum work exceeded",
+        gp.GRB.MEM_LIMIT: "Maximum memory exceeded"
     }
 
 
@@ -93,7 +96,7 @@ class CombinaMILP():
                 for j in range(self._binapprox_p.n_t):
 
                     self._eta_sym_indiv[(i,j)] = self._model.addVar( \
-                        vtype = "C", name = "eta_sym_indiv".format((i,j)))
+                        vtype = "C", name = "eta_sym_indiv_{0}".format((i,j)))
                  
         self._b_bin_sym = {}
         self._s = {}
@@ -260,9 +263,15 @@ class CombinaMILP():
 
             for k in range(1,self._binapprox_p.n_t):
 
-                if dt_sums[0][k-1] < self._binapprox_p.min_up_times[i]:  
+                # A control active before the horizon has already fulfilled its minimum up time
+                if not self._binapprox_p.b_bin_pre[i] and dt_sums[0][k-1] < self._binapprox_p.min_up_times[i]:
                     self._model.addLConstr(gp.LinExpr([1.0, -1.0], [self._b_bin_sym[(i,k)], \
                         self._b_bin_sym[(i,0)]]), gp.GRB.GREATER_EQUAL, 0.0)
+
+                # If it is deactivated at the first time point, its minimum down time starts there
+                if self._binapprox_p.b_bin_pre[i] and dt_sums[0][k-1] < self._binapprox_p.min_down_times[i]:
+                    self._model.addLConstr(gp.LinExpr([1.0, -1.0], [self._b_bin_sym[(i,k)], \
+                        self._b_bin_sym[(i,0)]]), gp.GRB.LESS_EQUAL, 0.0)
 
             for j in range(1,self._binapprox_p.n_t):
 
@@ -276,6 +285,21 @@ class CombinaMILP():
                         self._model.addLConstr(gp.LinExpr([1.0, 1.0, -1.0], [self._b_bin_sym[(i,k)], \
                             self._b_bin_sym[(i,j-1)], self._b_bin_sym[(i,j)]]), gp.GRB.LESS_EQUAL, 1.0)
 
+            for j in range(self._binapprox_p.n_t):
+
+                for k in range(j,self._binapprox_p.n_t):
+
+                    # The control must be inactive at least once in intervals j to k, if k is
+                    # the first interval with which its maximum up time is exceeded
+                    if dt_sums[j][k] > self._binapprox_p.max_up_times[i] and \
+                        (k == j or dt_sums[j][k-1] <= self._binapprox_p.max_up_times[i]):
+                        self._model.addLConstr(gp.LinExpr([1.0] * (k-j+1), [self._b_bin_sym[(i,l)] \
+                            for l in range(j,k+1)]), gp.GRB.LESS_EQUAL, k-j)
+
+            if dt_sums[0][-1] > self._binapprox_p.total_max_up_times[i]:
+                self._model.addLConstr(gp.LinExpr(self._binapprox_p.dt, [self._b_bin_sym[(i,j)] \
+                    for j in range(self._binapprox_p.n_t)]), gp.GRB.LESS_EQUAL, self._binapprox_p.total_max_up_times[i])
+
         print("done")
 
 
@@ -285,10 +309,16 @@ class CombinaMILP():
 
         for i in range(self._binapprox_p.n_c):
 
+            for l in range(self._binapprox_p.n_c):
+
+                if self._binapprox_p.b_bin_pre[l] and self._binapprox_p.b_adjacencies[i][l] == 0:
+
+                    self._model.addConstr(self._b_bin_sym[(i,0)] == 0)
+
             for j in range(1,self._binapprox_p.n_t):
 
                 self._model.addConstr(1 >= self._b_bin_sym[(i,j)] + \
-                    gp.quicksum(self._b_bin_sym[(l,j-1)] for l in range(self._binapprox_p.n_c) if self._binapprox_p.b_adjacencies[l][i] == 0)) 
+                    gp.quicksum(self._b_bin_sym[(l,j-1)] for l in range(self._binapprox_p.n_c) if self._binapprox_p.b_adjacencies[i][l] == 0)) 
 
         print("done")
 
@@ -334,8 +364,6 @@ class CombinaMILP():
 
         self._apply_preprocessing(binapprox)
         self._initialize_milp()
-        self._setup_milp(binapprox)
-
 
 
     def _setup_warm_start(self, use_warm_start: bool) -> None:
@@ -365,6 +393,10 @@ class CombinaMILP():
 
         self._model.optimize()
 
+        if self._model.SolCount == 0:
+
+            raise RuntimeError("No solution found, solver status: " + self.status)
+
 
     def _retrieve_solutions(self):
 
@@ -379,7 +411,6 @@ class CombinaMILP():
 
     def _set_solution(self):
 
-        self._binapprox_p.inflate_solution()
         self._binapprox.set_b_bin(self._binapprox_p.b_bin)
         self._binapprox.set_eta(self._binapprox_p.eta)
 
@@ -387,7 +418,9 @@ class CombinaMILP():
     def solve(self, use_warm_start: bool = False , gurobi_opts: dict = {}):
 
         '''
-        Solve the combinatorial integral approximation problem.
+        Solve the combinatorial integral approximation problem. Every call
+        starts from the beginning, with the current settings of the binary
+        approximation problem and the options given in this call.
 
         :param use_warm_start: If a binary solution is already contained in the
                                given binary approximation problem, use it to
@@ -398,9 +431,21 @@ class CombinaMILP():
               the gap, Gurobi stops. Default: 0.0001
             - **TimeLimit**: Limits the total time expended (in seconds). Default: Infinity
 
+        :raises RuntimeError: If no solution was found, either because the
+                              problem is infeasible or because the solver
+                              reached a limit or was interrupted before. The
+                              reason is available from **status**. The binary
+                              approximation problem is not modified in this
+                              case.
         '''
 
         self._setup_warm_start(use_warm_start = use_warm_start)
+
+        # Every call needs a new model to consider changed settings of the problem
+        self._apply_preprocessing(self._binapprox)
+        self._initialize_milp()
+        self._setup_milp(self._binapprox)
+
         self._run_solver(gurobi_opts = gurobi_opts)
         self._retrieve_solutions()
         self._set_solution()

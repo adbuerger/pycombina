@@ -22,7 +22,7 @@ import re
 
 
 # regular expression for UB update lines
-ub_update = re.compile('^\s*U\s+')
+ub_update = re.compile(r'^\s*U\s+')
 
 def ub_seq(log):
     # ensure log has readline()

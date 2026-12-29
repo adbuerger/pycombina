@@ -26,6 +26,7 @@
 
 #include <ctime>
 #include <map>
+#include <string>
 #include <vector>
 
 #include "combina_fwd.hpp"
@@ -68,7 +69,6 @@ public:
     double get_solution_time() const {return solution_time; }
 
     void run(bool use_warm_start);
-    void stop();
 
     double get_eta() const;
     const std::vector<double>& get_dt() const;
@@ -83,8 +83,8 @@ public:
 private:
     
     void prepare_bnb();
-    void compute_initial_upper_bound();
     void precompute_sum_of_etas();
+    void precompute_last_switch_data();
 
     bool control_activation_forbidden(unsigned int const b_active_child,
         unsigned int const b_active_parent,
@@ -111,6 +111,9 @@ private:
     void run_bnb();
     bool termination_criterion_reached(int n_iter, std::clock_t t_start);
     void set_new_best_node(const NodePtr& active_node);
+    void check_for_user_interrupt();
+    void print(std::string const & message);
+
     void display_solution_update(bool solution_update, double runtime);
     void add_nodes_to_queue(const NodePtr& parent_node);
 
@@ -141,6 +144,11 @@ private:
 
     std::vector<std::vector<std::vector<double>>> sum_eta;
 
+    // remaining time from each time point until the end of the horizon
+    std::vector<double> t_remaining;
+    // first interval from which on each control is valid until the end of the horizon
+    std::vector<unsigned int> valid_until_end_from;
+
     std::shared_ptr<NodeQueue> node_queue;
     NodePtr best_node;
 
@@ -159,6 +167,7 @@ private:
     double solution_time;
 
     bool user_interrupt;
+    std::clock_t t_signal_check;
 
     unsigned int status;
     MonitorPtr monitor_;

@@ -54,16 +54,10 @@ Node::Node(const NodePtr& parent_node,
       eta(eta),
       lb(lb)
 {
-#ifndef NDEBUG
-    ++Node::n_add;
-#endif
 }
 
 
 Node::~Node() {
-#ifndef NDEBUG
-    ++Node::n_delete;
-#endif
 }
 
 

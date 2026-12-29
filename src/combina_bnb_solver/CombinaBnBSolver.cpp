@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <queue>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <stdexcept>
@@ -37,11 +38,6 @@
 
 namespace py = pybind11;
 
-#ifndef NDEBUG
-unsigned int Node::n_add = 0;
-unsigned int Node::n_delete = 0;
-#endif
-
 
 template <class Map, class Key = typename Map::key_type, class Value = typename Map::mapped_type>
 static Value get_with_default(const Map& map, const Key& key, const Value& def) {
@@ -51,6 +47,15 @@ static Value get_with_default(const Map& map, const Key& key, const Value& def) 
     }
     else {
         return def;
+    }
+}
+
+
+static void rethrow_unless_keyboard_interrupt(py::error_already_set const & error) {
+
+    if (!error.matches(PyExc_KeyboardInterrupt)) {
+
+        throw error;
     }
 }
 
@@ -90,11 +95,13 @@ CombinaBnBSolver::CombinaBnBSolver(std::vector<double> const & dt,
       b_active_pre(b_active_pre),
 
       sum_eta(2, std::vector<std::vector<double>> (b_rel.size(), 
-        std::vector<double> (b_rel[0].size()))),
+        std::vector<double> (b_rel[0].size() + 1, 0.0))),
+      t_remaining(dt.size() + 1, 0.0),
+      valid_until_end_from(b_rel.size(), 0),
 
       node_queue(nullptr),
       best_node(nullptr),
-      ub_bnb(0.0),
+      ub_bnb(std::numeric_limits<double>::infinity()),
 
       b_bin(b_rel.size(), std::vector<unsigned int>(b_rel[0].size(), 0)),
   
@@ -109,6 +116,7 @@ CombinaBnBSolver::CombinaBnBSolver(std::vector<double> const & dt,
       solution_time(0.0),
 
       user_interrupt(false),
+      t_signal_check(clock()),
 
       status(1),
       monitor_(),
@@ -128,32 +136,43 @@ CombinaBnBSolver::~CombinaBnBSolver(){
 
 void CombinaBnBSolver::prepare_bnb() {
 
-    compute_initial_upper_bound();
     precompute_sum_of_etas();
+    precompute_last_switch_data();
 
-}
-
-
-void CombinaBnBSolver::compute_initial_upper_bound() {
-
-    for(unsigned int i = 0; i < n_t; i++) {
-
-        ub_bnb += dt[i];
-    }
 }
 
 
 void CombinaBnBSolver::precompute_sum_of_etas() {
 
+    // sum_eta[.][i][j] accumulates the intervals j, ..., n_t-1. The additional
+    // entry at n_t remains 0, as no intervals are left at the end of the horizon.
+
     for(unsigned int i = 0; i < n_c; i++) {
 
-        sum_eta[0][i][n_t-1] = dt[n_t-1] * (b_rel[i][n_t-1]);
-        sum_eta[1][i][n_t-1] = dt[n_t-1] * (b_rel[i][n_t-1] - 1.0);
-
-        for(int j = n_t-2; j >= 0; j--) {
+        for(int j = n_t-1; j >= 0; j--) {
 
             sum_eta[0][i][j] = sum_eta[0][i][j+1] + dt[j] * b_rel[i][j];
             sum_eta[1][i][j] = sum_eta[1][i][j+1] + dt[j] * (b_rel[i][j] - 1.0);
+        }
+    }
+}
+
+
+void CombinaBnBSolver::precompute_last_switch_data() {
+
+    for(int j = n_t-1; j >= 0; j--) {
+
+        t_remaining[j] = t_remaining[j+1] + dt[j];
+    }
+
+    for(unsigned int i = 0; i < n_c; i++) {
+
+        for(unsigned int j = 0; j < n_t; j++) {
+
+            if (b_valid[i][j] != 1) {
+
+                valid_until_end_from[i] = j + 1;
+            }
         }
     }
 }
@@ -192,16 +211,14 @@ bool CombinaBnBSolver::control_activation_forbidden(
     std::vector<double> total_up_time_child_test(total_up_time_parent);
     unsigned int depth_child_test(depth_child);
 
-    if (sigma_child[b_active_child] >= n_max_switches[b_active_child]) {
+    // staying active and the first activation without a previously active control are no switches
+    bool const is_switch = (b_active_child != b_active_parent) && (b_active_parent < n_c);
+
+    if (is_switch && ((sigma_child[b_active_child] >= n_max_switches[b_active_child]) ||
+        (sigma_child[b_active_parent] >= n_max_switches[b_active_parent]))) {
 
         return true;
     }
-        
-    if ((b_active_parent < n_c) && (sigma_child[b_active_parent] >= n_max_switches[b_active_parent])) {
-
-        return true;
-    }
-        
 
     if (min_down_time_parent[b_active_child] > 0.0) {
 
@@ -213,9 +230,38 @@ bool CombinaBnBSolver::control_activation_forbidden(
         return true;
     }
 
+    // the minimum up time only applies when a control is activated
+    if (b_active_child == b_active_parent) {
+        min_up_time_fulfilled = min_up_time[b_active_child];
+    }
+    else {
+
+        // the maximum up time starts again with each activation
+        up_time_child_test[b_active_child] = 0.0;
+    }
+
+    // a control that uses its last switch stays active until the end of the horizon
+    bool const is_last_switch = is_switch &&
+        (sigma_child[b_active_child] + 1 == n_max_switches[b_active_child]);
+
+    // use precomputed values, as a loop until the end is slow for long horizons
+    if (is_last_switch) {
+
+        return (depth_child < valid_until_end_from[b_active_child]) ||
+            ((depth_child + 1 < n_t) && (b_adjacencies[b_active_child][b_active_child] == 0)) ||
+            (t_remaining[depth_child] > max_up_time[b_active_child]) ||
+            (total_up_time_parent[b_active_child] + t_remaining[depth_child] > total_max_up_time[b_active_child]);
+    }
+
     do {
 
         if (b_valid[b_active_child][depth_child_test] != 1) {
+
+            return true;
+        }
+
+        // from the second interval on, the control must be allowed to stay active
+        if ((depth_child_test > depth_child) && (b_adjacencies[b_active_child][b_active_child] == 0)) {
 
             return true;
         }
@@ -241,15 +287,31 @@ void CombinaBnBSolver::compute_child_node_properties(
 
     double min_up_time_fulfilled(0.0);
 
+    // with its last switch, eta of a control is computed until the end of the horizon,
+    // which never happens for controls that are not allowed to switch at all
+    auto const eta_is_final = [&](unsigned int const i) {
+        return (n_max_switches[i] > 0) && (sigma_child[i] >= n_max_switches[i]);
+    };
+
     if (b_active_child == b_active_parent) {
         min_up_time_fulfilled = min_up_time[b_active_child];
+    }
+    else {
+
+        up_time_child[b_active_child] = 0.0;
+
+        if (b_active_parent < n_c) {
+
+            // parent control is deactivated: start its minimum down time, reduced in the loop below
+            min_down_time_child[b_active_parent] = min_down_time[b_active_parent];
+        }
     }
 
     do {
 
         for(unsigned int i = 0; i < n_c; i++){
 
-            if(sigma_child[i] < n_max_switches[i]) {
+            if(!eta_is_final(i)) {
             
                 eta_child[i] += dt[*depth_child] * 
                     (b_rel[i][*depth_child] - double(b_active_child == i));
@@ -273,7 +335,6 @@ void CombinaBnBSolver::compute_child_node_properties(
 
         sigma_child[b_active_parent]++;
         sigma_child[b_active_child]++;
-        min_down_time_child[b_active_parent]= fmax(0, min_down_time[b_active_parent] - dt[*depth_child]);
 
         if (sigma_child[b_active_parent] == n_max_switches[b_active_parent]) {
 
@@ -286,7 +347,7 @@ void CombinaBnBSolver::compute_child_node_properties(
 
             for (unsigned int i = 0; i < n_c; i++) {
 
-                if (sigma_child[i] < n_max_switches[i]) {
+                if (!eta_is_final(i)) {
 
                     eta_child[i] += sum_eta[0][i][*depth_child];
                 }
@@ -345,9 +406,7 @@ void CombinaBnBSolver::run_bnb() {
     std::clock_t t_end;
     
     if (verbosity > 0) {
-        py::gil_scoped_acquire lock;
-        py::print("Running Branch and Bound ... ");
-        py::print("");
+        print("Running Branch and Bound ... \n");
     }
 
     t_start = clock();
@@ -398,6 +457,9 @@ void CombinaBnBSolver::run_bnb() {
 
     node_queue->clear();
 
+    // Ctrl-C since the last check would otherwise raise an error after returning
+    check_for_user_interrupt();
+
     t_end = clock();
     solution_time = double(t_end- t_start) / CLOCKS_PER_SEC;
 
@@ -406,7 +468,12 @@ void CombinaBnBSolver::run_bnb() {
 
     std::ostringstream streamObj;
 
-    if (n_iter >= max_iter) {
+    if (user_interrupt) {
+
+        streamObj << "\n    User interrupt";
+        status = 5;
+
+    } else if (n_iter >= max_iter) {
 
         streamObj << "\n    Maximum number of iterations exceeded";
         status = 3;
@@ -416,10 +483,10 @@ void CombinaBnBSolver::run_bnb() {
         streamObj << "\n    Maximum CPU time exceeded";
         status = 4;
 
-    } else if (user_interrupt) {
+    } else if (n_sol == 0) {
 
-        streamObj << "\n    User interrupt";
-        status = 5;
+        streamObj << "\n    Problem is infeasible";
+        status = 6;
 
     } else {
 
@@ -427,27 +494,21 @@ void CombinaBnBSolver::run_bnb() {
         status = 2;
     }
 
-    streamObj << std::scientific << "\n\n    Best solution:    " << ub_bnb
-        << "\n    Total iterations: " << s_n_iter 
+    streamObj << std::scientific << "\n\n    Best solution:    ";
+
+    if (n_sol > 0) {
+        streamObj << ub_bnb;
+    } else {
+        streamObj << "none";
+    }
+
+    streamObj << "\n    Total iterations: " << s_n_iter 
         << "\n    Total runtime:    " << solution_time
         << " s";
 
     if (verbosity > 0) {
-        py::gil_scoped_acquire lock;
-        py::print(streamObj.str());
-        py::print("\n");
+        print(streamObj.str() + "\n\n");
     }
-
-    /*
-
-    Restart is still bugyy and therefore disabled for now
-
-    user_interrupt = false;
-    terminate = false;
-    n_print = 0;
-    
-    */
-
 }
 
 
@@ -455,9 +516,43 @@ bool CombinaBnBSolver::termination_criterion_reached(int n_iter, std::clock_t t_
 
     std::clock_t t_current = clock();
 
+    // look for Ctrl-C about ten times per second, as this requires the GIL
+    if (double(t_current - t_signal_check) / CLOCKS_PER_SEC >= 0.1) {
+
+        t_signal_check = t_current;
+        check_for_user_interrupt();
+    }
+
     return ((n_iter >= max_iter) || 
         ((double(t_current - t_start) / CLOCKS_PER_SEC) >= max_cpu_time) ||
         user_interrupt);
+}
+
+
+void CombinaBnBSolver::check_for_user_interrupt() {
+
+    py::gil_scoped_acquire lock;
+
+    if (PyErr_CheckSignals() != 0) {
+
+        rethrow_unless_keyboard_interrupt(py::error_already_set());
+        user_interrupt = true;
+    }
+}
+
+
+void CombinaBnBSolver::print(std::string const & message) {
+
+    py::gil_scoped_acquire lock;
+
+    // Python also looks for Ctrl-C while printing
+    try {
+        py::print(message);
+    }
+    catch (py::error_already_set const & error) {
+        rethrow_unless_keyboard_interrupt(error);
+        user_interrupt = true;
+    }
 }
 
 
@@ -469,11 +564,9 @@ void CombinaBnBSolver::set_new_best_node(const NodePtr& active_node) {
 
 
 void CombinaBnBSolver::display_solution_update(bool solution_update, double runtime) {
-    py::gil_scoped_acquire lock;
-
     if ((verbosity > 1) && (n_print++ % 10 == 0)) {
 
-        py::print("    Iteration   Upper bound    Branches     Runtime (s)    ");
+        print("    Iteration   Upper bound    Branches     Runtime (s)    ");
     }
 
     std::string s_n_iter = std::to_string(n_iter);
@@ -501,7 +594,7 @@ void CombinaBnBSolver::display_solution_update(bool solution_update, double runt
     
     if (verbosity > 1) {
      
-        py::print(streamObj.str());
+        print(streamObj.str());
     }
 
 }
@@ -577,10 +670,6 @@ void CombinaBnBSolver::add_nodes_to_queue(const NodePtr& parent_node) {
 
     node_queue->push(children);
 
-    #ifndef NDEBUG
-    Node::n_add += children.size();
-    #endif
-
     if(parent_node && monitor_) {
         if(!node_feasible) {
             monitor_->on_change(parent_node, NODE_INFEASIBLE);
@@ -614,25 +703,6 @@ void CombinaBnBSolver::retrieve_solution() {
     }
    
     best_node.reset();
-
-    #ifndef NDEBUG
-    py::print("Debug information:");
-    py::print("Nodes added:", Node::n_add);
-    py::print("Nodes deleted:", Node::n_delete);
-    py::print("Nodes not deleted:", Node::n_add - Node::n_delete);
-    #endif
-
-}
-
-
-void CombinaBnBSolver::stop() {
-
-    // very dirty hack, should be improved
-
-    user_interrupt = true;
-
-    run_bnb();
-    retrieve_solution();
 }
 
 

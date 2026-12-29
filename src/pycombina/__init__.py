@@ -18,19 +18,17 @@
 # You should have received a copy of the GNU Lesser General Public License
 # along with pycombina. If not, see <http://www.gnu.org/licenses/>.
 
-import os
-
 from ._binary_approximation import BinApprox
 
 try:
     import gurobipy
 
-    if gurobipy.gurobi.version() < (8, 0, 0):
+    if gurobipy.gurobi.version() < (10, 0, 0):
         raise ImportError
 
     from ._combina_milp import CombinaMILP
 except ImportError:
-    print("- gurobipy version > 8.0.0 not found, CombinaMILP disabled.\n")
+    print("- gurobipy version >= 10.0.0 not found, CombinaMILP disabled.\n")
 
 try:
     from ._combina_bnb import CombinaBnB

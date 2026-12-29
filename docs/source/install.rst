@@ -19,115 +19,72 @@
 How to install
 ==============
 
-The following sections exemplify how pycombina can be installed on Ubuntu 22.04 / Debian 12 or Windows 10. Depending on your local setup, however, these instructions might need to be adapted.
-
-
-Install on Ubuntu 22.04 / Debian 12
------------------------------------
-
-First, install the following packages via apt (to install packages via apt, you might need root priviliges):
+pycombina requires Python 3.10 or newer. Install it from PyPI by running:
 
 .. code:: Bash
 
-    apt install python3-venv python3-dev g++ git
-    
-Please note: Python version >= 3.8 is required to use pycombina.
+    pip install pycombina
 
-Then, set up and activate a Python virtual environment for installing pycombina:
+This installs a ready-to-use package on Linux, Windows (64 bit) and macOS. On other systems, pip builds pycombina from source, which requires a C++ compiler (see `Install from source`_).
 
-.. code:: Bash
+Consider installing pycombina in a `virtual environment <https://packaging.python.org/en/latest/guides/installing-using-pip-and-virtual-environments/>`__.
 
-    python3 -m venv --upgrade-deps pycombina-env
-    source pycombina-env/bin/activate
 
-(Alternatively, you can chose a different name for the environment if you like, or install pycombina in an existing virtual environment.)
+Use CombinaMILP
+---------------
 
-Afterwards, clone the pycombina repository by running:
+The solver :class:`pycombina.CombinaMILP` uses Gurobi [#f1]_ and requires its Python interface gurobipy in version 10.0 or newer. To install it together with pycombina, run:
 
 .. code:: Bash
 
-    git clone https://github.com/adbuerger/pycombina.git
+    pip install "pycombina[milp]"
 
-Finally, navigate into the cloned directory and install pycombina by running:
-
-.. code:: Bash
-
-    cd pycombina
-    pip install .
-
-This will attempt to install package dependencies and build the BnB solver extension.
-
-Please note: pycombina uses features available only from C++11 on and uses pybind11 [#f5]_ .
-
-For using the MILP-based combinatorial integral approximation solver ``pycombina.CombinaMILP``, Gurobi and it's Python interface [#f4]_ must be available.
-
-For running the webservice-example in ``examples/webservice_example.py``, Flask [#f9]_ is required.
+Gurobi is commercial software. Without a license of your own, gurobipy can only solve small problems and is subject to usage restrictions. All other solvers of pycombina work without Gurobi.
 
 
-Install on Windows 10
----------------------
+Install from source
+-------------------
 
-.. note::
+Installing from source is only necessary if you want to change pycombina, use a version that has not been released yet, or if there is no ready-to-use package for your system.
 
-    As an alternative to the instructions provided below, you could consider to setup Windows Subsystem for Linux (WSL) on your Windows machine, and then refer to the Linux installation instructions provided above to install pycombina. Instructions on how to set up WSL, however, are out of scope of this documentation.
+First, install git and a C++ compiler:
 
-For obtaining Python 3 on Windows, Anaconda [#f7]_ can be used. For building the C++ extensions of pycombina, a 64 bit Visual C++ compiler is required, which can be obtained, e. g., within Visual Studio Community [#f8]_, which is free for private and/or academic use.
+- On Ubuntu and Debian, run ``sudo apt install python3-venv python3-dev g++ git``.
+- On macOS, run ``xcode-select --install``.
+- On Windows, install git [#f2]_ and the Build Tools for Visual Studio [#f3]_. Select the workload **Desktop development with C++** in the installer, as the compiler is not installed otherwise.
 
-Consider to set up a separate Conda environment for pycombina. Then, open an Anaconda Prompt and activate the environment that you want to install pycombina in.
-
-If you have git installed, you can clone the pycombina repository by running:
+Then, download the source code and install pycombina by running:
 
 .. code:: Bash
 
     git clone https://github.com/adbuerger/pycombina.git
-
-or alternatively your can download the latest version from https://github.com/adbuerger/pycombina using your web browser and extract the files afterwards. 
-
-Finally, navigate into the cloned directory and install pycombina by running:
-
-.. code:: Bash
-
     cd pycombina
     pip install .
 
-This will attempt to install package dependencies and build the BnB solver extension.
 
-Please note: pycombina uses features available only from C++11 on and uses pybind11 [#f5]_ .
+Run the tests
+-------------
 
-For using the MILP-based combinatorial integral approximation solver ``pycombina.CombinaMILP``, Gurobi and it's Python interface [#f4]_ must be available.
+To run the tests, install pycombina including its development dependencies from within the cloned directory:
 
+.. code:: Bash
 
-.. [#f5] |linkf5|_
+    pip install ".[dev]"
+    pytest
 
-.. _linkf5: https://github.com/pybind/pybind11
+The tests of :class:`pycombina.CombinaMILP` are skipped if gurobipy is not installed.
 
-.. |linkf5| replace:: pybind11 at Github
+With GCC on Linux, the BnB solver extension can be built so that it aborts on out-of-bounds memory access, which might otherwise remain undetected. This is not needed for regular use:
 
+.. code:: Bash
 
-.. [#f4] |linkf4|_
-
-.. _linkf4: https://www.gurobi.com/
-
-.. |linkf4| replace:: Gurobi website
-
-.. [#f7] |linkf7|_
+    CPPFLAGS=-D_GLIBCXX_ASSERTIONS pip install ".[dev]"
 
 
-.. _linkf7: https://www.anaconda.com/
+.. rubric:: References
 
-.. |linkf7| replace:: Anaconda website
+.. [#f1] `Gurobi website <https://www.gurobi.com/>`__
 
+.. [#f2] `Git website <https://git-scm.com/>`__
 
-.. [#f8] |linkf8|_
-
-.. _linkf8: https://visualstudio.microsoft.com/
-
-.. |linkf8| replace:: Visual Studio website
-
-
-.. [#f9] |linkf9|_
-
-.. _linkf9: https://github.com/pallets/flask
-
-.. |linkf9| replace:: Flask at Github
-
+.. [#f3] `Visual Studio website <https://visualstudio.microsoft.com/downloads/>`__, section "Tools for Visual Studio"

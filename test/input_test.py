@@ -105,6 +105,86 @@ class InputTest(unittest.TestCase):
         self.assertRaises(ValueError, BinApprox, T, b_rel)
 
 
+class InputArraysTest(unittest.TestCase):
+    def setUp(self):
+        self.t = np.arange(4.0)
+        self.b_rel = np.array([[1e-5, 0.5, 0.5], [1.0 - 1e-5, 0.5, 0.5]])
+
+    def test_input_is_not_modified(self):
+        for transpose in [False, True]:
+            b_rel = self.b_rel.T.copy() if transpose else self.b_rel.copy()
+            b_rel_before = b_rel.copy()
+            binapprox = BinApprox(self.t, b_rel)
+
+            with self.subTest(transpose=transpose):
+                np.testing.assert_array_equal(b_rel, b_rel_before)
+                np.testing.assert_array_equal(binapprox.b_rel[:, 0], [0.0, 1.0])
+
+    def test_later_changes_of_t_and_b_rel_have_no_effect(self):
+        binapprox = BinApprox(self.t, self.b_rel)
+        self.t[-1] = 10.0
+        self.b_rel[:, 1] = [1.0, 0.0]
+
+        np.testing.assert_array_equal(binapprox.t, np.arange(4.0))
+        np.testing.assert_array_equal(binapprox.b_rel[:, 1], [0.5, 0.5])
+
+    def test_later_changes_of_options_have_no_effect(self):
+        for name in [
+            "n_max_switches",
+            "min_up_times",
+            "min_down_times",
+            "max_up_times",
+            "total_max_up_times",
+            "b_bin_pre",
+        ]:
+            binapprox = BinApprox(self.t, self.b_rel)
+            value = np.array([1, 0])
+            getattr(binapprox, "set_" + name)(value)
+            before = getattr(binapprox, name).copy()
+            value[:] = [0, 1]
+
+            with self.subTest(name=name):
+                np.testing.assert_array_equal(getattr(binapprox, name), before)
+
+    def test_later_changes_of_b_bin_have_no_effect(self):
+        binapprox = BinApprox(self.t, self.b_rel)
+        b_bin = np.array([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0]])
+        binapprox.set_b_bin(b_bin)
+        b_bin[:] = 0.0
+
+        np.testing.assert_array_equal(binapprox.b_bin, [[1, 0, 1], [0, 1, 0]])
+
+    def test_integer_input(self):
+        b_rel = [[1, 0, 1], [0, 1, 0]]
+
+        for b_rel_input in [b_rel, np.array(b_rel)]:
+            binapprox = BinApprox([0, 1, 2, 3], b_rel_input)
+            np.testing.assert_array_equal(binapprox.b_rel, b_rel)
+
+    def test_read_only_input(self):
+        self.b_rel.flags.writeable = False
+        BinApprox(self.t, self.b_rel)
+
+
+class ProblemSizeReductionTest(unittest.TestCase):
+    def create_problem(self, **options):
+        return BinApprox([0.0, 1.0, 2.0], [[0.5, 0.5], [0.5, 0.5]], **options)
+
+    def test_warning_if_enabled(self):
+        with self.assertWarnsRegex(UserWarning, "has no effect anymore") as context:
+            self.create_problem(reduce_problem_size_before_solve=True)
+
+        # The warning refers to the line in which the problem is created
+        self.assertEqual(context.filename, __file__)
+
+    def test_no_warning_if_disabled(self):
+        for options in [{}, {"reduce_problem_size_before_solve": False}]:
+            with self.subTest(options=options):
+                with warnings.catch_warnings():
+                    warnings.simplefilter("error")
+                    self.create_problem(**options)
+
+
 if __name__ == '__main__':
 
     unittest.main()

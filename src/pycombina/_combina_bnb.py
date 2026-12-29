@@ -18,20 +18,12 @@
 # You should have received a copy of the GNU Lesser General Public License
 # along with pycombina. If not, see <http://www.gnu.org/licenses/>.
 
-import signal
+from typing import Union
+
 import numpy as np
 
 from ._binary_approximation import BinApprox, BinApproxPreprocessed
 from ._combina_bnb_solver import CombinaBnBSolver
-
-
-def handle_interrupt(signum, frame):
-    
-    # pretty hacky, should be improved
-
-    if signum == signal.SIGINT:
-    
-        a.stop()
 
 
 class CombinaBnB():
@@ -40,16 +32,11 @@ class CombinaBnB():
     Solve a binary approximation problem by combinatorial integral approximation
     using branch-and-bound.
 
-    The following options of :class:`pycombina.BinApprox` are supported:
-
-    - Maximum number of switches
-    - Minimum up-times
-    - Minimum down-times
-    - ...
-
-    All other options are ignore without further notice.
+    All options of :class:`pycombina.BinApprox` are supported, except for norms
+    other than **max_norm**.
 
     :param BinApprox: Binary approximation problem
+    :raises NotImplementedError: If another norm than **max_norm** is set.
 
     '''
 
@@ -59,7 +46,8 @@ class CombinaBnB():
         2: "Optimal solution found",
         3: "Maximum number of iterations exceeded",
         4: "Maximum CPU time exceeded",
-        5: "User interrupt"
+        5: "User interrupt",
+        6: "Infeasible"
     }
 
 
@@ -105,7 +93,7 @@ class CombinaBnB():
 
         else:
 
-            b_bin_pre = int(np.where(self._binapprox_p.b_bin_pre == 1)[0])
+            b_bin_pre = int(np.argmax(self._binapprox_p.b_bin_pre))
 
         self._bnb_solver = CombinaBnBSolver( \
                 self._binapprox_p.dt.tolist(), \
@@ -130,6 +118,11 @@ class CombinaBnB():
 
     def _setup_bnb(self, binapprox: BinApprox) -> None:
 
+        if binapprox.cia_norm != "max_norm":
+
+            raise NotImplementedError("CombinaBnB does not support the norm '" + \
+                binapprox.cia_norm + "', use 'max_norm' or CombinaMILP instead.")
+
         self._apply_preprocessing(binapprox)
         self._initialize_bnb()
 
@@ -147,13 +140,11 @@ class CombinaBnB():
 
 
     def _run_solver(self, use_warm_start: bool, **kwargs) -> None:
-        try:
-            
-            self._bnb_solver.run(use_warm_start, **kwargs)
+        self._bnb_solver.run(use_warm_start, **kwargs)
 
-        except KeyboardInterrupt:
+        if self._bnb_solver.get_num_sol() == 0:
 
-            self._bnb_solver.stop()
+            raise RuntimeError("No solution found, solver status: " + self.status)
 
         self._binapprox_p.set_b_bin(self._bnb_solver.get_b_bin())
         self._binapprox_p.set_eta(self._bnb_solver.get_eta())
@@ -161,15 +152,22 @@ class CombinaBnB():
 
     def _set_solution(self):
 
-        self._binapprox_p.inflate_solution()
         self._binapprox.set_b_bin(self._binapprox_p.b_bin)
         self._binapprox.set_eta(self._binapprox_p.eta)
 
 
-    def solve(self, use_warm_start: bool = False , **kwargs):
+    def solve(self, use_warm_start: bool = False, *, strategy: str = "dfs", \
+        vbc_file: Union[str, None] = None, vbc_timing: bool = True, \
+        vbc_time_dilation: float = 1.0, max_iter: int = 5000000, \
+        max_cpu_time: float = 3e2, verbosity: int = 2) -> None:
 
         '''
-        Solve the combinatorial integral approximation problem.
+        Solve the combinatorial integral approximation problem. Every call
+        starts from the beginning, with the current settings of the binary
+        approximation problem and the options given in this call.
+
+        The solver can be interrupted with Ctrl-C. The best solution found so
+        far is returned in this case, and **status** is "User interrupt".
 
         :param use_warm_start: If a binary solution is already contained in the
                                given binary approximation problem, use it to
@@ -177,10 +175,11 @@ class CombinaBnB():
 
         :param strategy: Search strategy to be used in exploring the
                          branch-and-bound tree. *Default:* **dfs**. *Options:*
-            - **bfs**: best first search,
-            - **btd**: best then dive strategy,
-            - **dfs**: depth first search,
-            - **dbt**: dynamic backtracking tree search.
+
+                         - **bfs**: best first search,
+                         - **btd**: best then dive strategy,
+                         - **dfs**: depth first search,
+                         - **dbt**: dynamic backtracking tree search.
 
         :param vbc_file: Path of a VBC output file to which the branch-and-bound
                          tree should be written. **None** indicates that no VBC
@@ -204,11 +203,31 @@ class CombinaBnB():
 
         :param verbosity: Determine how much solver information is written to
                           the console, possible values are 0 (no output),
-                          1 (show results only), 2 (show iterations). 
-                        *Default:* True.
+                          1 (show results only), 2 (show iterations).
+                          *Default:* 2.
+
+        :raises ValueError: If the search strategy is unknown.
+        :raises RuntimeError: If no solution was found, either because the
+                              problem is infeasible or because the solver
+                              reached a limit or was interrupted before. The
+                              reason is available from **status**. The binary
+                              approximation problem is not modified in this
+                              case.
         '''
 
         self._setup_warm_start(use_warm_start = use_warm_start)
-        self._run_solver(use_warm_start = use_warm_start, **kwargs)
+
+        if strategy not in self.get_search_strategies():
+
+            raise ValueError("Unknown search strategy '" + str(strategy) + \
+                "', possible values are " + ", ".join(self.get_search_strategies()) + ".")
+
+        # The solver cannot be restarted, so that every call needs a new one
+        self._setup_bnb(self._binapprox)
+
+        self._run_solver(use_warm_start = use_warm_start, strategy = strategy, \
+            vbc_file = vbc_file, vbc_timing = vbc_timing, \
+            vbc_time_dilation = vbc_time_dilation, max_iter = int(max_iter), \
+            max_cpu_time = max_cpu_time, verbosity = verbosity)
         self._set_solution()
 

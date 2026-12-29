@@ -66,11 +66,6 @@ public:
     std::vector<double> get_eta();
     double get_lb();
 
-    #ifndef NDEBUG
-    static unsigned int n_add;
-    static unsigned int n_delete;
-    #endif
-
 
 private:
     NodePtr parent_node;

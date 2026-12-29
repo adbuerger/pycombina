@@ -18,7 +18,6 @@
 # You should have received a copy of the GNU Lesser General Public License
 # along with pycombina. If not, see <http://www.gnu.org/licenses/>.
 
-import os
 import warnings
 import numpy as np
 from typing import Union
@@ -46,7 +45,7 @@ class BinApproxBase(ABC):
     @property
     def reduce_problem_size_before_solve(self) -> bool:
 
-        '''Get flag whether problem size is reduced prior to solving by merging certain time intervals.'''
+        '''Get flag for problem size reduction, which has no effect anymore.'''
 
         return self._reduce_problem_size_before_solve
 
@@ -136,7 +135,7 @@ class BinApproxBase(ABC):
         try:
             return self._b_bin
 
-        except:
+        except AttributeError:
            raise AttributeError("b_bin not yet available.")
 
 
@@ -263,7 +262,7 @@ class BinApproxBase(ABC):
 
     def set_b_bin(self, b_bin: Union[list, np.ndarray]) -> None:
 
-        b_bin = np.atleast_2d(b_bin)
+        b_bin = np.atleast_2d(np.array(b_bin, dtype = float))
 
         if not b_bin.shape[1] == self._t.size-1:
 
@@ -314,8 +313,8 @@ class BinApprox(BinApproxBase):
                              it is considered 0, and if it is bigger than
                              1-binary_threshold it is considered 1.
 
-    :param reduce_problem_size_before_solve: Setting this flag has no effect in
-                                             the current version of pycombina.
+    :param reduce_problem_size_before_solve: This flag has no effect anymore. A
+                                             warning is given if it is set.
 
     :raises: ValueError, AttributeError, RuntimeError
 
@@ -324,7 +323,7 @@ class BinApprox(BinApproxBase):
 
     def _set_time_points_t(self, t: Union[list, np.ndarray]) -> None:
 
-        t = np.squeeze(t)
+        t = np.squeeze(np.array(t))
 
         if not t.ndim == 1:
 
@@ -342,7 +341,12 @@ class BinApprox(BinApproxBase):
 
         self._binary_threshold = binary_threshold
 
-        b_rel = np.atleast_2d(b_rel)
+        # Copy the input, as small and large values are clamped below
+        b_rel = np.atleast_2d(np.array(b_rel))
+
+        if not np.issubdtype(b_rel.dtype, np.floating):
+
+            b_rel = b_rel.astype(float)
 
         if not b_rel.shape[1] == self._t.size-1:
 
@@ -390,6 +394,12 @@ class BinApprox(BinApproxBase):
 
 
     def _set_problem_size_reduction(self, reduce_problem_size_before_solve: bool) -> None:
+
+        if reduce_problem_size_before_solve:
+
+            # Refer to the line in which the user creates the problem
+            warnings.warn("The option reduce_problem_size_before_solve " + \
+                "has no effect anymore.", stacklevel = 3)
 
         self._reduce_problem_size_before_solve = reduce_problem_size_before_solve
 
@@ -443,7 +453,7 @@ class BinApprox(BinApproxBase):
 
         try:
 
-            n_max_switches = np.asarray(n_max_switches, dtype = int)
+            n_max_switches = np.array(n_max_switches, dtype = int)
 
             if not np.atleast_1d(np.squeeze(n_max_switches)).ndim == 1:
                 raise ValueError
@@ -633,8 +643,23 @@ class BinApprox(BinApproxBase):
         the control active at the time before the first time point of the time grid.
         This influences the number of switches needed to activate and deactivate
         binary controls at the first time point, which otherwise does not
-        influence the switch count.
-        
+        influence the switch count. Transitions into the first time interval
+        must be valid as well, cf. :meth:`set_valid_control_transitions`.
+
+        It is not known how long the controls have been active or inactive
+        before the first time point. Therefore, the following applies:
+
+        - The minimum up-time of the active control is considered fulfilled, so
+          that it can be deactivated immediately. If it is deactivated at the
+          first time point, its minimum down-time starts there.
+        - The minimum down-times of all other controls are considered fulfilled,
+          so that they can be activated immediately.
+        - For maximum up-times and total maximum up-times, only the time from
+          the first time point on is considered.
+
+        Use :meth:`set_valid_controls_for_interval` to consider remaining
+        minimum up- or down-times from before the first time point.
+
         Usage::
 
             >>> from pycombina import BinApprox
@@ -650,10 +675,14 @@ class BinApprox(BinApproxBase):
             >>> print(binapprox.b_bin_pre)
             [1, 0, 0]
 
+            >>> # Control 0 must stay active until time point 1.5 to fulfill
+            >>> # its minimum up-time
+            >>> binapprox.set_valid_controls_for_interval((0.0, 1.5), [1, 0, 0])
+
         :param b_bin_pre: Binary control combination active at time point t-1. 
         '''
 
-        b_bin_pre = np.asarray(b_bin_pre)
+        b_bin_pre = np.array(b_bin_pre)
 
         if not np.sum(b_bin_pre) <= 1:
 
@@ -833,6 +862,7 @@ class BinApproxPreprocessed(BinApproxBase):
 
     def _copy_problem_information(self):
         
+        self._t = self._binapprox.t
         self._b_rel = self._binapprox.b_rel
         self._b_valid = self._binapprox.b_valid
 
@@ -847,92 +877,11 @@ class BinApproxPreprocessed(BinApproxBase):
         self._cia_norm = self._binapprox.cia_norm
 
 
-    def _determine_active_controls(self) -> None:
-
-        b_active = []
-        b_inactive = []
-
-        for k, b_rel_k in enumerate(self._b_rel):
-
-            if not np.all(b_rel_k == 0):
-
-                b_active.append(k)
-            
-            else:
-
-                b_inactive.append(k)                
-
-        self._b_active = np.asarray(b_active)
-        self._b_inactive = np.asarray(b_inactive)
-
-
-    def _determine_active_time_points(self) -> None:
-
-        if self._binapprox.reduce_problem_size_before_solve:
-
-            # --> TBD! reduce_problem_size etc.
-
-            t_active = range(self._binapprox.n_t)
-            t_inactive = []
-
-        else:
-
-            t_active = range(self._binapprox.n_t)
-            t_inactive = []
-
-        self._t_active = np.asarray(t_active)
-        self._t_inactive = np.asarray(t_inactive)
-
-
-    def _remove_inactive_controls(self) -> None:
-
-        self._t = np.append(self._binapprox.t[self._t_active], self._binapprox.t[-1])
-
-        self._b_rel = self._b_rel[np.ix_(self._b_active, self._t_active)]
-        self._b_valid = self._b_valid[np.ix_(self._b_active, self._t_active)]
-        self._b_adjacencies = self._b_adjacencies[np.ix_(self._b_active, self._b_active)]
-
-        self._n_max_switches = self._n_max_switches[self._b_active]
-        self._min_up_times = self._min_up_times[self._b_active]
-        self._min_down_times = self._min_down_times[self._b_active]
-        self._max_up_times = self._max_up_times[self._b_active]
-        self._total_max_up_times = self._total_max_up_times[self._b_active]
-   
-        self._b_bin_pre = self._b_bin_pre[self._b_active]
-
-
     def __init__(self, binapprox: BinApprox) -> None:
 
         self._set_orignal_binapprox_problem(binapprox)
         self._copy_problem_information()
-        self._determine_active_controls()
-        self._determine_active_time_points()
-        self._remove_inactive_controls()
 
         self._determine_number_of_control_intervals()
         self._determine_number_of_controls()
         self._compute_time_grid_from_time_points()
-
-
-    def _add_inactive_controls(self) -> None:
-
-        b_bin = np.zeros(( \
-            self._b_active.size + self._b_inactive.size, \
-            self._t_active.size + self._t_inactive.size))
-
-        b_bin[np.ix_(self._b_active, self._t_active)] = self._b_bin
-
-        self._b_bin = b_bin
-
-
-    def _add_inactive_time_points(self) -> None:
-
-        # --> TBD! reduce_problem_size etc.
-
-        pass
-
-
-    def inflate_solution(self) -> None:
-
-        self._add_inactive_controls()
-        self._add_inactive_time_points()

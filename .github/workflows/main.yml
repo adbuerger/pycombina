@@ -1,29 +1,35 @@
 name: Build and test
 on:
   push:
-    branches: [master, develop]
+    branches: [develop]
+  pull_request:
+    branches: [main, develop]
   workflow_dispatch:
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
+    env:
+      # abort on out-of-bounds access in the solver extension
+      CPPFLAGS: -D_GLIBCXX_ASSERTIONS
     strategy:
       matrix:
-        python-version: ["3.8", "3.9", "3.10", "3.11", "3.12"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
     steps:
-    - uses: actions/checkout@v4
-      with:
-        submodules: true
+    - uses: actions/checkout@v7
     - name: Install packages via apt
       run: |
         sudo apt-get update
         sudo apt-get install -y g++
     - name: Python setup
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python-version }}
-    - name: Build and install
-      run: pip install .
-    - name: Test
+    - name: Build source distribution
       run: |
-        pip install .[dev]
-        pytest -v test
+        pip install build
+        python -m build --sdist
+    - name: Install from source distribution
+      # fails if a file is missing in the source distribution
+      run: pip install "$(ls dist/*.tar.gz)[dev]"
+    - name: Test
+      run: pytest -v test
