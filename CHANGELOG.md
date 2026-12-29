@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 (unreleased)
+## 0.4.0 (2026-12-29)
 
 This release improves how the solvers handle constraints, especially if several of them
 are combined. In some of the cases listed below, earlier versions may have found no

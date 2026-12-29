@@ -1,9 +1,5 @@
 name: Build wheels and release
 on:
-  # TODO: remove the push trigger after the release of version 0.4.0. It is only
-  # needed until this file is on main, as workflow_dispatch does not work before
-  push:
-    branches: [develop]
   release:
     types: [published]
   workflow_dispatch:
