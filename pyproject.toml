@@ -1,6 +1,6 @@
 [project]
 name = "pycombina"
-version = "0.3.4"
+version = "0.4.0rc1"
 authors = [
   { name="Adrian Bürger", email="adrian.buerger@pathtozero.de" },
   { name="Clemens Zeile", email="clemens.zeile@ovgu.de" },

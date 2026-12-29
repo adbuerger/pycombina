@@ -35,5 +35,9 @@ Multi-dimensional binary approximation problems can be formulated including
 a variety of combinatorial constraints (such as maximum number of switches,
 dwell times and switching adjacencies) and solved using different methods.
 
+Install **pycombina** by running::
+
+    pip install pycombina
+
 For further information and usage examples, please refer to the documentation
 at https://pycombina.readthedocs.io
