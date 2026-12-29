@@ -84,6 +84,7 @@ private:
     
     void prepare_bnb();
     void precompute_sum_of_etas();
+    void precompute_last_switch_data();
 
     bool control_activation_forbidden(unsigned int const b_active_child,
         unsigned int const b_active_parent,
@@ -142,6 +143,11 @@ private:
     unsigned int b_active_pre;
 
     std::vector<std::vector<std::vector<double>>> sum_eta;
+
+    // remaining time from each time point until the end of the horizon
+    std::vector<double> t_remaining;
+    // first interval from which on each control is valid until the end of the horizon
+    std::vector<unsigned int> valid_until_end_from;
 
     std::shared_ptr<NodeQueue> node_queue;
     NodePtr best_node;

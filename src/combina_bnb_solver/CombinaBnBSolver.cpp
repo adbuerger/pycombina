@@ -96,6 +96,8 @@ CombinaBnBSolver::CombinaBnBSolver(std::vector<double> const & dt,
 
       sum_eta(2, std::vector<std::vector<double>> (b_rel.size(), 
         std::vector<double> (b_rel[0].size() + 1, 0.0))),
+      t_remaining(dt.size() + 1, 0.0),
+      valid_until_end_from(b_rel.size(), 0),
 
       node_queue(nullptr),
       best_node(nullptr),
@@ -135,6 +137,7 @@ CombinaBnBSolver::~CombinaBnBSolver(){
 void CombinaBnBSolver::prepare_bnb() {
 
     precompute_sum_of_etas();
+    precompute_last_switch_data();
 
 }
 
@@ -150,6 +153,26 @@ void CombinaBnBSolver::precompute_sum_of_etas() {
 
             sum_eta[0][i][j] = sum_eta[0][i][j+1] + dt[j] * b_rel[i][j];
             sum_eta[1][i][j] = sum_eta[1][i][j+1] + dt[j] * (b_rel[i][j] - 1.0);
+        }
+    }
+}
+
+
+void CombinaBnBSolver::precompute_last_switch_data() {
+
+    for(int j = n_t-1; j >= 0; j--) {
+
+        t_remaining[j] = t_remaining[j+1] + dt[j];
+    }
+
+    for(unsigned int i = 0; i < n_c; i++) {
+
+        for(unsigned int j = 0; j < n_t; j++) {
+
+            if (b_valid[i][j] != 1) {
+
+                valid_until_end_from[i] = j + 1;
+            }
         }
     }
 }
@@ -221,6 +244,15 @@ bool CombinaBnBSolver::control_activation_forbidden(
     bool const is_last_switch = is_switch &&
         (sigma_child[b_active_child] + 1 == n_max_switches[b_active_child]);
 
+    // use precomputed values, as a loop until the end is slow for long horizons
+    if (is_last_switch) {
+
+        return (depth_child < valid_until_end_from[b_active_child]) ||
+            ((depth_child + 1 < n_t) && (b_adjacencies[b_active_child][b_active_child] == 0)) ||
+            (t_remaining[depth_child] > max_up_time[b_active_child]) ||
+            (total_up_time_parent[b_active_child] + t_remaining[depth_child] > total_max_up_time[b_active_child]);
+    }
+
     do {
 
         if (b_valid[b_active_child][depth_child_test] != 1) {
@@ -239,7 +271,7 @@ bool CombinaBnBSolver::control_activation_forbidden(
         total_up_time_child_test[b_active_child] += dt[depth_child_test];
         depth_child_test++;
 
-    } while((is_last_switch || (min_up_time[b_active_child] > min_up_time_fulfilled)) && (depth_child_test < n_t));
+    } while((min_up_time[b_active_child] > min_up_time_fulfilled) && (depth_child_test < n_t));
 
     return (up_time_child_test[b_active_child] > max_up_time[b_active_child] ||
         total_up_time_child_test[b_active_child] > total_max_up_time[b_active_child]);
