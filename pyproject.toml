@@ -37,6 +37,13 @@ include = ["pycombina*"]
 exclude = ["combina_bnb_solver*"]
 namespaces = false
 
+[tool.cibuildwheel]
+# No wheels for free-threaded Python and for musl-based systems like Alpine Linux
+skip = ["cp3??t-*", "*-musllinux_*"]
+archs = ["auto64"]
+test-extras = ["dev"]
+test-command = "pytest {project}/test"
+
 [tool.pytest.ini_options]
 minversion = "6.0"
 addopts = "-ra -q"
