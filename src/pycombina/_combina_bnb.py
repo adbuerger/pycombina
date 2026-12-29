@@ -175,10 +175,11 @@ class CombinaBnB():
 
         :param strategy: Search strategy to be used in exploring the
                          branch-and-bound tree. *Default:* **dfs**. *Options:*
-            - **bfs**: best first search,
-            - **btd**: best then dive strategy,
-            - **dfs**: depth first search,
-            - **dbt**: dynamic backtracking tree search.
+
+                         - **bfs**: best first search,
+                         - **btd**: best then dive strategy,
+                         - **dfs**: depth first search,
+                         - **dbt**: dynamic backtracking tree search.
 
         :param vbc_file: Path of a VBC output file to which the branch-and-bound
                          tree should be written. **None** indicates that no VBC
