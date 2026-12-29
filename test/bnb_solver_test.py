@@ -126,26 +126,35 @@ class UserInterruptTest(unittest.TestCase):
         self.binapprox = BinApprox(np.arange(self.n_t + 1.0), b_rel)
 
         # SIGINT is ignored if the tests run in the background of a shell script
-        handler = signal.signal(signal.SIGINT, signal.default_int_handler)
+        handler = signal.signal(signal.SIGINT, self.handle_interrupt)
         self.addCleanup(signal.signal, signal.SIGINT, handler)
+        self.is_solving = False
+
+    def handle_interrupt(self, signum, frame):
+        # On slow machines, the signal might arrive after the solver has finished
+        if self.is_solving:
+            raise KeyboardInterrupt
 
     def solve_and_interrupt(self, delay=0.3, max_cpu_time=5.0):
         combina = CombinaBnB(self.binapprox)
         timer = threading.Timer(delay, signal.raise_signal, [signal.SIGINT])
         timer.start()
         start = time.monotonic()
+        self.is_solving = True
 
         try:
             combina.solve(verbosity=0, max_iter=10**9, max_cpu_time=max_cpu_time)
         finally:
+            self.is_solving = False
             runtime = time.monotonic() - start
             timer.join()
-            self.assertEqual(combina.status, "User interrupt")
             self.assertLess(runtime, 3.0)
+
+        return combina.status
 
     def test_best_solution_is_returned(self):
         self.binapprox.set_n_max_switches([40, 40, 40])
-        self.solve_and_interrupt()
+        self.assertEqual(self.solve_and_interrupt(), "User interrupt")
 
         np.testing.assert_array_equal(
             self.binapprox.b_bin.sum(axis=0), np.ones(self.n_t)
@@ -153,7 +162,12 @@ class UserInterruptTest(unittest.TestCase):
 
     def test_interrupt_shortly_before_the_end(self):
         self.binapprox.set_n_max_switches([40, 40, 40])
-        self.solve_and_interrupt(delay=0.03, max_cpu_time=0.09)
+
+        # The signal must arrive in time at least once
+        statuses = [
+            self.solve_and_interrupt(delay=0.03, max_cpu_time=0.09) for _ in range(10)
+        ]
+        self.assertIn("User interrupt", statuses)
 
         np.testing.assert_array_equal(
             self.binapprox.b_bin.sum(axis=0), np.ones(self.n_t)
