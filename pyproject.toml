@@ -1,12 +1,12 @@
 [project]
 name = "pycombina"
-version = "0.4.0rc1"
+version = "0.4.0rc2"
 authors = [
   { name="Adrian Bürger", email="adrian.buerger@pathtozero.de" },
   { name="Clemens Zeile", email="clemens.zeile@ovgu.de" },
 ]
 description = "Python module for solving Combinatorial Integral Approximation problems"
-readme = "README.rst"
+readme = "README.md"
 license = "LGPL-3.0-or-later"
 license-files = ["LICENSE.md", "ThirdPartyNotices.txt"]
 requires-python = ">= 3.10"
