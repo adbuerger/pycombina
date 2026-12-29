@@ -1,0 +1,2 @@
+recursive-include src/combina_bnb_solver *.hpp
+recursive-include test *.py

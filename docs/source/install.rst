@@ -31,7 +31,7 @@ First, install the following packages via apt (to install packages via apt, you 
 
     apt install python3-venv python3-dev g++ git
     
-Please note: Python version >= 3.8 is required to use pycombina.
+Please note: Python version >= 3.10 is required to use pycombina.
 
 Then, set up and activate a Python virtual environment for installing pycombina:
 

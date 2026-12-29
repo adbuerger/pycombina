@@ -2,15 +2,16 @@
 name = "pycombina"
 version = "0.3.4"
 authors = [
-  { name="Adrian Bürger", email="adrian.buerger@hs-karlsruhe.de" },
+  { name="Adrian Bürger", email="adrian.buerger@pathtozero.de" },
   { name="Clemens Zeile", email="clemens.zeile@ovgu.de" },
 ]
 description = "Python module for solving Combinatorial Integral Approximation problems"
 readme = "README.rst"
-requires-python = ">= 3.8"
+license = "LGPL-3.0-or-later"
+license-files = ["LICENSE.md", "ThirdPartyNotices.txt"]
+requires-python = ">= 3.10"
 classifiers = [
   "Programming Language :: Python :: 3",
-  "License :: OSI Approved :: GNU Lesser General Public License v3 (LGPLv3)",
   "Operating System :: OS Independent",
 ]
 dependencies = [
@@ -27,7 +28,7 @@ milp = ["gurobipy>=10.0.0"]
 dev = ["pytest"]
 
 [build-system]
-requires = ["setuptools>=42", "pybind11>=2.10.0"]
+requires = ["setuptools>=77.0.3", "pybind11>=2.10.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
